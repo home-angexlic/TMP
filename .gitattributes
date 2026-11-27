@@ -1,0 +1,8 @@
+# GitHub Linguist: TMP is a C application.
+# Explicitly include C implementation and headers in repository language statistics.
+*.c linguist-language=C linguist-detectable
+*.h linguist-language=C linguist-detectable
+
+# Documentation and image previews are excluded from language statistics.
+README.md linguist-documentation
+assets/** linguist-documentation
