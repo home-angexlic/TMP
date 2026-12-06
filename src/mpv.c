@@ -111,7 +111,8 @@ bool mpv_start(Mpv *mpv, App *app) {
         if (null >= 0) { dup2(null, STDIN_FILENO); dup2(null, STDOUT_FILENO); dup2(null, STDERR_FILENO); close(null); }
         char *ipc = sformat("--input-ipc-server=%s", path);
         char *args[] = {"mpv", "--no-config", "--no-video", "--idle=yes", "--keep-open=yes", "--force-window=no",
-            "--terminal=no", "--no-osc", "--no-input-default-bindings", "--ytdl=no", "--volume-max=130", ipc, NULL};
+            "--terminal=no", "--no-osc", "--no-input-default-bindings", "--ytdl=no", "--volume-max=130",
+            "--demuxer-max-bytes=16MiB", "--demuxer-max-back-bytes=4MiB", "--cache-secs=8", ipc, NULL};
         execvp("mpv", args);
         _exit(127);
     }

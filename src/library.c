@@ -126,7 +126,7 @@ static unsigned char *read_bytes(const char *path, size_t *len, size_t limit) {
 }
 Artwork *local_artwork(const char *path) {
     char *argv[] = {"ffmpeg", "-v", "error", "-i", (char *)path, "-map", "0:v:0", "-frames:v", "1",
-        "-f", "image2pipe", "-vcodec", "png", "-", NULL};
+        "-vf", "scale=640:640:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-vcodec", "png", "-", NULL};
     unsigned char *out = NULL; size_t n = 0;
     if (run_capture(argv, &out, &n, 5000, 8 * 1024 * 1024) == 0) {
         Artwork *embedded = art_decode(out, n);

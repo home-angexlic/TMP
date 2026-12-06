@@ -13,6 +13,43 @@ static void jpeg_error_exit(j_common_ptr cinfo) {
     struct jpeg_error *error = (struct jpeg_error *)cinfo->err;
     longjmp(error->recover, 1);
 }
+#define ART_MAX_DIM 640
+static void sample(const Artwork *art, int ix, int iy, int rw, int rh, unsigned char rgb[3]);
+static bool shrink_art(Artwork *art) {
+    if (art->width <= ART_MAX_DIM && art->height <= ART_MAX_DIM) return false;
+    int w, h;
+    if (art->width >= art->height) {
+        w = ART_MAX_DIM;
+        h = (int)((long long)art->height * ART_MAX_DIM / art->width);
+    } else {
+        h = ART_MAX_DIM;
+        w = (int)((long long)art->width * ART_MAX_DIM / art->height);
+    }
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    unsigned char *small = xmalloc((size_t)w * (size_t)h * 3);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            sample(art, x, y, w, h, small + ((size_t)y * (size_t)w + (size_t)x) * 3);
+        }
+    }
+    free(art->rgb);
+    art->rgb = small;
+    art->width = w;
+    art->height = h;
+    return true;
+}
+static void art_encode_png(Artwork *art) {
+    png_image output = { .version = PNG_IMAGE_VERSION, .width = (png_uint_32)art->width,
+                         .height = (png_uint_32)art->height, .format = PNG_FORMAT_RGB };
+    size_t bytes = 0;
+    if (!png_image_write_to_memory(&output, NULL, &bytes, 0, art->rgb, 0, NULL) || bytes > 8 * 1024 * 1024) return;
+    unsigned char *encoded = xmalloc(bytes);
+    if (png_image_write_to_memory(&output, encoded, &bytes, 0, art->rgb, 0, NULL)) {
+        art->png = encoded;
+        art->png_len = bytes;
+    } else free(encoded);
+}
 static Artwork *png_decode(const unsigned char *data, size_t length) {
     png_image img = { .version = PNG_IMAGE_VERSION };
     if (!png_image_begin_read_from_memory(&img, data, length)) return NULL;
@@ -26,9 +63,13 @@ static Artwork *png_decode(const unsigned char *data, size_t length) {
         artwork_free(art); png_image_free(&img); return NULL;
     }
     png_image_free(&img);
-    art->png = xmalloc(length);
-    memcpy(art->png, data, length);
-    art->png_len = length;
+    bool resized = shrink_art(art);
+    if (resized || length > 1024 * 1024) art_encode_png(art);
+    else {
+        art->png = xmalloc(length);
+        memcpy(art->png, data, length);
+        art->png_len = length;
+    }
     return art;
 }
 static Artwork *jpeg_decode(const unsigned char *data, size_t length) {
@@ -41,6 +82,12 @@ static Artwork *jpeg_decode(const unsigned char *data, size_t length) {
     jpeg_mem_src(&j, (unsigned char *)data, length);
     jpeg_read_header(&j, TRUE);
     j.out_color_space = JCS_RGB;
+    for (unsigned scale = 1; scale <= 8; scale *= 2) {
+        j.scale_num = 1;
+        j.scale_denom = scale;
+        jpeg_calc_output_dimensions(&j);
+        if ((j.output_width <= ART_MAX_DIM && j.output_height <= ART_MAX_DIM) || scale == 8) break;
+    }
     jpeg_start_decompress(&j);
     if (j.output_width > 4096 || j.output_height > 4096 || j.output_components != 3) {
         jpeg_destroy_decompress(&j); return NULL;
@@ -54,14 +101,8 @@ static Artwork *jpeg_decode(const unsigned char *data, size_t length) {
     }
     jpeg_finish_decompress(&j);
     jpeg_destroy_decompress(&j);
-    png_image output = { .version = PNG_IMAGE_VERSION, .width = (png_uint_32)art->width,
-                         .height = (png_uint_32)art->height, .format = PNG_FORMAT_RGB };
-    size_t bytes = 0;
-    if (png_image_write_to_memory(&output, NULL, &bytes, 0, art->rgb, 0, NULL) && bytes < 8 * 1024 * 1024) {
-        art->png = xmalloc(bytes);
-        if (png_image_write_to_memory(&output, art->png, &bytes, 0, art->rgb, 0, NULL))
-            art->png_len = bytes;
-    }
+    shrink_art(art);
+    art_encode_png(art);
     return art;
 }
 Artwork *art_decode(const unsigned char *data, size_t len) {
