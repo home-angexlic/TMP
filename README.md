@@ -10,6 +10,32 @@ A lightweight, keyboard-first music player written in C. Listen to local files o
 
 </div>
 
+## Quick installation
+
+**Arch Linux — works in Bash and Fish.** Copy these two commands into your terminal:
+
+```sh
+git clone https://github.com/home-angexlic/TMP.git
+sh TMP/install.sh
+```
+
+The installer automatically checks dependencies, installs missing Arch packages using `pacman`, builds TMP, runs its tests, and installs it to `~/.local/bin/tmp`. It may ask for your password to install packages. **Run it as your normal user — not with `sudo`.**
+
+Open a new terminal, then launch it with:
+
+```sh
+tmp
+```
+
+**Already downloaded TMP?** From the directory containing your `TMP` folder:
+
+```sh
+git -C TMP pull
+sh TMP/install.sh
+```
+
+**Other Linux distributions:** Install a C compiler, `make`, `pkg-config`, `libcurl`, `json-c`, `libpng`, `libjpeg`, OpenSSL development headers, `ffmpeg` and `mpv`. `cava` and `pactl` enable the optional visualizer. Then use the same installer commands above; automatic package installation is currently supported on Arch only.
+
 ## Features
 
 | | |
@@ -25,42 +51,6 @@ A lightweight, keyboard-first music player written in C. Listen to local files o
 | **Personal settings** | Optional configuration stored in `~/.config/tmp/config.json`. |
 
 **Supported local formats:** MP3, FLAC, OGG, OPUS, M4A, AAC, WAV, and WMA.
-
-## Installation
-
-### Arch Linux — Bash and Fish
-
-Download TMP and run the installer in your terminal:
-
-```sh
-git clone https://github.com/home-angexlic/TMP.git
-sh TMP/install.sh
-```
-
-That's it. **The installer handles the build, runs the self-tests, and installs `tmp` into `~/.local/bin`.** On Arch Linux, it also installs any missing dependencies through `sudo pacman` (you may be asked for confirmation and your password). You do **not** need to run the installer with `sudo`.
-
-It works the same way from **Bash or Fish**. The installer configures the PATH for new Bash sessions and uses `fish_add_path -U` for Fish.
-
-Open a new terminal and run:
-
-```sh
-tmp
-```
-
-Or launch immediately using `~/.local/bin/tmp`.
-
-**Already cloned TMP?** Update and reinstall it from the directory containing the repository:
-
-```sh
-git -C TMP pull
-sh TMP/install.sh
-```
-
-### Other Linux distributions
-
-You can use the same installer after setting up the required packages: a C17 compiler, `make`, `pkg-config`, development libraries for `libcurl`, `json-c`, `libpng`, `libjpeg`, and OpenSSL, plus `ffmpeg` and `mpv`. Install `cava` and `pactl` for the optional visualizer.
-
-Unlike Arch Linux, package installation on other distributions is not automated; the script will show an error if core dependencies are missing.
 
 ## Usage
 
@@ -177,6 +167,8 @@ TMP never saves the Navidrome password. Missing lyrics may be requested from [LR
 **Visualizer shows nothing?** Make sure `cava`, `pactl`, and your PulseAudio-compatible audio service are working. You can inspect available sources with `pactl list short sources`.
 
 **Artwork looks wrong?** Use `env TMP_NO_KITTY=1 tmp` to switch to the Unicode fallback.
+
+**Command `tmp` not found?** Open a new Bash or Fish terminal, or run `~/.local/bin/tmp` directly.
 
 **Need to uninstall?** From the project directory, run `make uninstall`.
 
