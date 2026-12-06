@@ -118,18 +118,20 @@ static int mpv_stream_index(void) {
     json_object_put(root);
     return index;
 }
-static void route_mpv(Cava *c, bool restore) {
-    if (!c->output_sink || !c->sink_name[0]) return;
+static bool route_mpv(Cava *c, bool restore) {
+    if (!c->output_sink || !c->sink_name[0]) return false;
     int index = mpv_stream_index();
-    if (index < 0) return;
-    if (!restore && c->last_stream == (unsigned)index) return;
+    if (index < 0) return false;
+    if (!restore && c->last_stream == (unsigned)index) return true;
     char stream[32];
     snprintf(stream, sizeof stream, "%d", index);
     char *args[] = {"pactl", "move-sink-input", stream,
                     restore ? c->output_sink : c->sink_name, NULL};
     char *result = capture_text(args);
     if (result && !restore) c->last_stream = (unsigned)index;
+    bool ok = result != NULL;
     free(result);
+    return ok;
 }
 static void stop_cava(Cava *c) {
     if (c->pid > 0) {
@@ -151,9 +153,10 @@ static void start_cava(Cava *c, const char *monitor) {
     if (config < 0) return;
     c->config_path = xstrdup(template);
     char *settings = sformat(
-        "[general]\nbars = 64\nframerate = 12\n[input]\nmethod = pulse\nsource = %s\n"
+        "[general]\nbars = 64\nframerate = 30\n[input]\nmethod = pulse\nsource = %s\n"
         "[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\n"
-        "ascii_max_range = 40\nbar_delimiter = 59\nframe_delimiter = 10\n", monitor);
+        "ascii_max_range = 40\nbar_delimiter = 59\nframe_delimiter = 10\n"
+        "[smoothing]\nnoise_reduction = 55\n", monitor);
     (void)write(config, settings, strlen(settings));
     close(config); free(settings);
     int fds[2];
@@ -174,17 +177,21 @@ static void start_cava(Cava *c, const char *monitor) {
 static void update_bars(Cava *c, const char *line) {
     unsigned char values[64] = {0};
     size_t count = 0;
-    char *copy = xstrdup(line), *save = NULL;
-    for (char *token = strtok_r(copy, ";", &save); token && count < 64; token = strtok_r(NULL, ";", &save)) {
-        int v = atoi(token);
-        if (v < 0) v = 0;
-        if (v > 40) v = 40;
-        values[count++] = (unsigned char)v;
+    const char *p = line;
+    while (*p && count < 64) {
+        char *end = NULL;
+        long value = strtol(p, &end, 10);
+        if (end == p) break;
+        if (value < 0) value = 0;
+        if (value > 40) value = 40;
+        values[count++] = (unsigned char)value;
+        if (*end != ';') break;
+        p = end + 1;
     }
-    free(copy);
     if (!count) return;
     pthread_mutex_lock(&c->mutex);
-    memcpy(c->bars, values, count); c->count = count;
+    memcpy(c->bars, values, count);
+    c->count = count;
     pthread_mutex_unlock(&c->mutex);
 }
 static void *cava_loop(void *arg) {
@@ -197,15 +204,24 @@ static void *cava_loop(void *arg) {
     }
     atomic_store(&c->ready, true);
     start_cava(c, c->monitor_name);
-    uint64_t checked = 0, last_spawn = clock_millis();
+    uint64_t last_route_attempt = 0, route_deadline = clock_millis() + 2000;
+    uint64_t last_spawn = clock_millis();
+    bool route_pending = true;
     char line[8192];
     size_t used = 0;
     while (atomic_load(&c->running)) {
         uint64_t now = clock_millis();
-        if (now - checked >= 1200) {
-            route_mpv(c, false);
-            checked = now;
+        if (atomic_exchange(&c->route_requested, false)) {
+            route_pending = true;
+            route_deadline = now + 8000;
+            last_route_attempt = 0;
         }
+        if (route_pending && now <= route_deadline &&
+            (last_route_attempt == 0 || now - last_route_attempt >= 350)) {
+            route_pending = !route_mpv(c, false);
+            last_route_attempt = clock_millis();
+        }
+        if (now > route_deadline) route_pending = false;
         if (c->outfd < 0) {
             if (now - last_spawn > 5000) {
                 start_cava(c, c->monitor_name);
@@ -215,7 +231,7 @@ static void *cava_loop(void *arg) {
             continue;
         }
         struct pollfd pfd = {.fd = c->outfd, .events = POLLIN};
-        int rc = poll(&pfd, 1, 100);
+        int rc = poll(&pfd, 1, 40);
         if (rc <= 0) continue;
         if (pfd.revents & (POLLERR | POLLHUP)) { stop_cava(c); continue; }
         char buffer[2048];

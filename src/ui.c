@@ -523,7 +523,7 @@ static void draw_player(App *app) {
         art_x = right_x; art_y = y; art_w = right_w; art_h = art_h_current; kitty_last = kitty;
     }
     if (app->config.show_visualizer &&
-        (force || clock_millis() - cache.cava_draw_at >= 83)) {
+        (force || clock_millis() - cache.cava_draw_at >= 33)) {
         unsigned char bars[64] = {0};
         size_t count = 0;
         if (app->cava.installed) {

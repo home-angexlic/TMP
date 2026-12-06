@@ -61,7 +61,7 @@ typedef struct {
     char sink_name[80], monitor_name[96];
     long module_id;
     unsigned last_stream;
-    atomic_bool ready, failed;
+    atomic_bool ready, failed, route_requested;
     bool installed;
 } Cava;
 

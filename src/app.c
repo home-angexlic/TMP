@@ -222,6 +222,7 @@ void app_play(App *app, int idx, bool manual) {
         if (app->shuffle) bag_remove(app, idx);
     }
     mpv_play(&app->mpv, url);
+    atomic_store(&app->cava.route_requested, true);
     free(url);
     app->current = idx;
     app->position = 0;

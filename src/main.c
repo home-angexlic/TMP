@@ -241,7 +241,8 @@ int main(int argc, char **argv) {
         app_tick(&app);
         ui_draw(&app);
         struct pollfd fd = { .fd = STDIN_FILENO, .events = POLLIN };
-        if (poll(&fd, 1, 50) > 0 && (fd.revents & POLLIN)) read_keypress(&app);
+        int delay = app.screen == SCREEN_PLAYER && app.config.show_visualizer ? 16 : 50;
+        if (poll(&fd, 1, delay) > 0 && (fd.revents & POLLIN)) read_keypress(&app);
     }
     app_shutdown(&app);
     return 0;
