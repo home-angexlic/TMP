@@ -19,52 +19,112 @@
 static App app;
 static volatile sig_atomic_t interrupted;
 static void signal_exit(int signo) { (void)signo; interrupted = 1; }
+static void key_codepoint(App *a, unsigned long code) {
+    if (code == 3) { app_key(a, 3); return; }
+    if (code == 57350) { app_key(a, K_LEFT); return; }
+    if (code == 57351) { app_key(a, K_RIGHT); return; }
+    if (code == 57352) { app_key(a, K_UP); return; }
+    if (code == 57353) { app_key(a, K_DOWN); return; }
+    if (code == 13 || code == 10) { app_key(a, K_ENTER); return; }
+    if (code == 9) { app_key(a, K_TAB); return; }
+    if (code == 127 || code == 8) { app_key(a, K_BACKSPACE); return; }
+    if (code == 27) { app_key(a, K_ESC); return; }
+    if (code < 32 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return;
+    if (code < 0x80) { app_key(a, (int)code); return; }
+    unsigned char utf8[4]; size_t n;
+    if (code < 0x800) {
+        utf8[0] = 0xc0 | (unsigned char)(code >> 6);
+        utf8[1] = 0x80 | (unsigned char)(code & 63);
+        n = 2;
+    } else if (code < 0x10000) {
+        utf8[0] = 0xe0 | (unsigned char)(code >> 12);
+        utf8[1] = 0x80 | (unsigned char)((code >> 6) & 63);
+        utf8[2] = 0x80 | (unsigned char)(code & 63);
+        n = 3;
+    } else {
+        utf8[0] = 0xf0 | (unsigned char)(code >> 18);
+        utf8[1] = 0x80 | (unsigned char)((code >> 12) & 63);
+        utf8[2] = 0x80 | (unsigned char)((code >> 6) & 63);
+        utf8[3] = 0x80 | (unsigned char)(code & 63);
+        n = 4;
+    }
+    for (size_t i = 0; i < n; ++i) app_key(a, utf8[i]);
+}
+static void key_csi(App *a, const char *sequence) {
+    size_t len = strlen(sequence);
+    if (!len) return;
+    char last = sequence[len - 1];
+    if (last == 'A') { app_key(a, K_UP); return; }
+    if (last == 'B') { app_key(a, K_DOWN); return; }
+    if (last == 'C') { app_key(a, K_RIGHT); return; }
+    if (last == 'D') { app_key(a, K_LEFT); return; }
+    if (last != 'u') return;
+    char *end = NULL;
+    unsigned long code = strtoul(sequence, &end, 10);
+    if (end == sequence || (*end != ';' && *end != ':' && *end != 'u')) return;
+    const char *mod = strchr(end, ';');
+    const char *event = mod ? strchr(mod + 1, ':') : NULL;
+    if (event && strtoul(event + 1, NULL, 10) == 3) return;
+    key_codepoint(a, code);
+}
+static void key_raw_byte(App *a, unsigned char byte) {
+    static unsigned char pending[4];
+    static size_t used, needed;
+    if (needed) {
+        if ((byte & 0xc0) == 0x80) {
+            pending[used++] = byte;
+            if (used == needed) {
+                for (size_t i = 0; i < used; ++i) app_key(a, pending[i]);
+                used = needed = 0;
+            }
+            return;
+        }
+        used = needed = 0;
+    }
+    if (byte < 0x80) { key_codepoint(a, byte); return; }
+    if (byte >= 0xc2 && byte <= 0xdf) needed = 2;
+    else if (byte >= 0xe0 && byte <= 0xef) needed = 3;
+    else if (byte >= 0xf0 && byte <= 0xf4) needed = 4;
+    else return;
+    pending[0] = byte;
+    used = 1;
+}
 static void read_keypress(App *a) {
-    unsigned char input[256] = {0};
-    ssize_t n = read(STDIN_FILENO, input, 1);
-    if (n <= 0) return;
-    if (input[0] == 27) {
-        struct pollfd fd = { .fd = STDIN_FILENO, .events = POLLIN };
-        if (poll(&fd, 1, 25) <= 0) { app_key(a, K_ESC); return; }
-        n = read(STDIN_FILENO, input + 1, 1);
-        if (n <= 0) { app_key(a, K_ESC); return; }
-        if (input[1] != '[') { app_key(a, K_ESC); return; }
-        if (poll(&fd, 1, 25) <= 0) { app_key(a, K_ESC); return; }
-        n = read(STDIN_FILENO, input + 2, 1);
-        if (n <= 0) return;
-        switch (input[2]) {
+    unsigned char input = 0;
+    if (read(STDIN_FILENO, &input, 1) != 1) return;
+    if (input != 27) { key_raw_byte(a, input); return; }
+    struct pollfd fd = { .fd = STDIN_FILENO, .events = POLLIN };
+    if (poll(&fd, 1, 25) <= 0) { app_key(a, K_ESC); return; }
+    unsigned char next = 0;
+    if (read(STDIN_FILENO, &next, 1) != 1) { app_key(a, K_ESC); return; }
+    if (next != '[') { app_key(a, K_ESC); key_codepoint(a, next); return; }
+    char seq[128]; size_t used = 0;
+    while (used < sizeof seq - 1 && poll(&fd, 1, 25) > 0) {
+        unsigned char c;
+        if (read(STDIN_FILENO, &c, 1) != 1) break;
+        seq[used++] = (char)c;
+        if (c >= '@' && c <= '~' && !(used == 1 && c == '<')) break;
+    }
+    seq[used] = '\0';
+    if (!used) return;
+    if (used == 1) {
+        switch (seq[0]) {
             case 'A': app_key(a, K_UP); return;
             case 'B': app_key(a, K_DOWN); return;
             case 'C': app_key(a, K_RIGHT); return;
             case 'D': app_key(a, K_LEFT); return;
-            case '<': {
-                size_t used = 3;
-                while (used < sizeof(input) - 1 && poll(&fd, 1, 10) > 0) {
-                    ssize_t nr = read(STDIN_FILENO, input + used, 1);
-                    if (nr <= 0) break;
-                    if (input[used] == 'M' || input[used] == 'm') { used++; break; }
-                    used++;
-                }
-                int button = 0, x = 0, y = 0;
-                if (sscanf((char *)input + 3, "%d;%d;%d", &button, &x, &y) == 3) {
-                    if (button == 64) app_mouse(a, -1);
-                    else if (button == 65) app_mouse(a, 1);
-                }
-                return;
-            }
-            default: {
-                while (poll(&fd, 1, 2) > 0) {
-                    char c;
-                    if (read(STDIN_FILENO, &c, 1) <= 0 || (c >= '@' && c <= '~')) break;
-                }
-                return;
-            }
+            default: break;
         }
     }
-    if (input[0] == 13 || input[0] == 10) app_key(a, K_ENTER);
-    else if (input[0] == 9) app_key(a, K_TAB);
-    else if (input[0] == 127 || input[0] == 8) app_key(a, K_BACKSPACE);
-    else app_key(a, input[0]);
+    if (seq[0] == '<') {
+        int button = 0, x = 0, y = 0;
+        if (sscanf(seq + 1, "%d;%d;%d", &button, &x, &y) == 3) {
+            if (button == 64) app_mouse(a, -1);
+            else if (button == 65) app_mouse(a, 1);
+        }
+        return;
+    }
+    key_csi(a, seq);
 }
 static int self_test(void) {
     Lyrics *parsed = lyrics_parse("[00:01.00]First\n[00:02.30][00:03.10]Second\n");
@@ -77,6 +137,25 @@ static int self_test(void) {
     int good = !strcmp(str, "2:05");
     free(str);
     if (!good) return 1;
+    App login = {0};
+    login.screen = SCREEN_LOGIN;
+    key_csi(&login, "104u");
+    key_csi(&login, "116u");
+    app_key(&login, K_TAB);
+    key_csi(&login, "233u");
+    app_key(&login, K_TAB);
+    key_csi(&login, "112u");
+    key_csi(&login, "97;1:3u");
+    if (strcmp(login.login_url, "ht") || strcmp(login.login_user, "é") ||
+        strcmp(login.login_pass, "p")) return 1;
+    app_key(&login, K_BACKSPACE);
+    if (login.login_pass[0]) return 1;
+    key_csi(&login, "57353u");
+    if (login.login_focus != 0) return 1;
+    key_csi(&login, "1;5B");
+    if (login.login_focus != 1) return 1;
+    key_csi(&login, "57352u");
+    if (login.login_focus != 0) return 1;
     puts("TMP C tests passed");
     return 0;
 }
