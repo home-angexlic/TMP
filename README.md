@@ -28,50 +28,39 @@ A lightweight, keyboard-first music player written in C. Listen to local files o
 
 ## Installation
 
-### Arch Linux
+### Arch Linux — Bash and Fish
 
-Install the build tools and dependencies:
+Download TMP and run the installer in your terminal:
 
-```bash
-sudo pacman -S --needed base-devel pkgconf git curl json-c libpng libjpeg-turbo openssl ffmpeg mpv cava libpulse
-```
-
-If you use PipeWire, make sure `pipewire-pulse` is installed and running so the visualizer can monitor your audio output.
-
-Clone TMP and build it:
-
-```bash
+```sh
 git clone https://github.com/home-angexlic/TMP.git
-cd TMP
-make -j"$(nproc)"
-make test
-make install
+sh TMP/install.sh
 ```
 
-The executable is installed to `~/.local/bin/tmp`. Make sure that folder is in your Bash `PATH`:
+That's it. **The installer handles the build, runs the self-tests, and installs `tmp` into `~/.local/bin`.** On Arch Linux, it also installs any missing dependencies through `sudo pacman` (you may be asked for confirmation and your password). You do **not** need to run the installer with `sudo`.
 
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-source ~/.bashrc
-```
+It works the same way from **Bash or Fish**. The installer configures the PATH for new Bash sessions and uses `fish_add_path -U` for Fish.
 
-Launch TMP:
+Open a new terminal and run:
 
-```bash
+```sh
 tmp
+```
+
+Or launch immediately using `~/.local/bin/tmp`.
+
+**Already cloned TMP?** Update and reinstall it from the directory containing the repository:
+
+```sh
+git -C TMP pull
+sh TMP/install.sh
 ```
 
 ### Other Linux distributions
 
-You need a C17 compiler, `make`, `pkg-config`, the development libraries for `libcurl`, `json-c`, `libpng`, `libjpeg`, and OpenSSL (`libcrypto`), plus `ffmpeg` and `mpv`. Install `cava` and `pactl` for the optional visualizer.
+You can use the same installer after setting up the required packages: a C17 compiler, `make`, `pkg-config`, development libraries for `libcurl`, `json-c`, `libpng`, `libjpeg`, and OpenSSL, plus `ffmpeg` and `mpv`. Install `cava` and `pactl` for the optional visualizer.
 
-Then build and install with:
-
-```bash
-make -j"$(nproc)"
-make test
-make install
-```
+Unlike Arch Linux, package installation on other distributions is not automated; the script will show an error if core dependencies are missing.
 
 ## Usage
 
@@ -80,7 +69,7 @@ TMP starts with a small source menu. Choose **Local files** or **Navidrome**.
 **Local files:** The player scans `~/Music` by default. To use a different directory:
 
 ```bash
-TMP_MUSIC="$HOME/path/to/music" tmp
+env TMP_MUSIC="$HOME/path/to/music" tmp
 ```
 
 **Navidrome:** Enter your server URL, username, and password. TMP remembers a salted Subsonic authentication token for future sessions; your password is not saved.
@@ -177,6 +166,7 @@ TMP never saves the Navidrome password. Missing lyrics may be requested from [LR
 │   ├── ui.c        # Terminal rendering
 │   └── util.c      # Utility functions
 ├── Makefile
+├── install.sh   # Bash/Fish-friendly installer
 └── README.md
 ```
 
@@ -186,7 +176,7 @@ TMP never saves the Navidrome password. Missing lyrics may be requested from [LR
 
 **Visualizer shows nothing?** Make sure `cava`, `pactl`, and your PulseAudio-compatible audio service are working. You can inspect available sources with `pactl list short sources`.
 
-**Artwork looks wrong?** Use `TMP_NO_KITTY=1 tmp` to switch to the Unicode fallback.
+**Artwork looks wrong?** Use `env TMP_NO_KITTY=1 tmp` to switch to the Unicode fallback.
 
 **Need to uninstall?** From the project directory, run `make uninstall`.
 
