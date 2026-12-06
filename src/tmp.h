@@ -80,6 +80,7 @@ typedef struct {
     int *forward; size_t forward_len, forward_cap;
     unsigned generation;
     double position, duration, lyric_offset;
+    uint64_t position_updated_at;
     int volume;
     bool shuffle, paused, running;
     bool search_open, search_pending;
@@ -115,6 +116,7 @@ bool have_command(const char *name);
 void free_track(Track *t);
 void free_library(Library *l);
 void library_add(Library *l, Track t);
+void library_sort(Library *l);
 char *time_string(double seconds);
 
 Library *local_scan(const char *root);

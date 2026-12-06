@@ -177,7 +177,14 @@ static void *extras_worker(void *arg) {
         ? (t->path ? local_artwork(t->path) : nav_artwork(task->creds, t->id)) : NULL;
     Lyrics *lyrics = task->want_lyrics
         ? (t->path ? local_lyrics(t) : nav_lyrics(task->creds, t->id)) : NULL;
-    if (task->want_lyrics && !lyrics && t->id) lyrics = lyrics_lrclib(t);
+    if (task->want_lyrics && (!lyrics || !lyrics->synced_len)) {
+        Lyrics *online = lyrics_lrclib(t);
+        if (online && online->synced_len) {
+            lyrics_free(lyrics);
+            lyrics = online;
+        } else if (!lyrics) lyrics = online;
+        else lyrics_free(online);
+    }
     Event *event = xmalloc(sizeof *event);
     event->type = EV_EXTRAS;
     event->generation = task->generation;
@@ -206,6 +213,7 @@ void app_play(App *app, int idx, bool manual) {
     app->position = 0;
     app->duration = track->duration;
     app->lyric_offset = 0;
+    app->position_updated_at = 0;
     app->paused = false;
     app->generation++;
     artwork_free(app->art); app->art = NULL;
@@ -356,7 +364,7 @@ void app_tick(App *app) {
                 lyrics_free(ev->data.extras.lyrics);
             }
             break;
-        case EV_POS: if (ev->data.number >= 0) app->position = ev->data.number; break;
+        case EV_POS: if (ev->data.number >= 0) { app->position = ev->data.number; app->position_updated_at = clock_millis(); } break;
         case EV_DUR: if (ev->data.number > 0) app->duration = ev->data.number; break;
         case EV_PAUSE: app->paused = ev->data.flag != 0; break;
         case EV_VOL: {

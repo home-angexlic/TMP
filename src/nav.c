@@ -186,6 +186,7 @@ Library *nav_load(const Credentials *c, char **error) {
         json_object_put(res);
         if (count < 500) break;
     }
+    library_sort(lib);
     return lib;
 }
 char *nav_stream_url(const Credentials *c, const char *id) {

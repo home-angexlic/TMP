@@ -38,7 +38,7 @@ make deb
 sudo apt install ../tmp-terminal-music-player_*.deb
 ```
 
-Run `tmp` in Bash or Fish.
+Run `tmp` in Bash or Fish. Artists are grouped alphabetically, and `▶` marks the currently playing track. The UI uses a muted color palette instead of your terminal's preset colors.
 
 ## Controls
 

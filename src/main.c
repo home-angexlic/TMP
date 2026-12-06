@@ -186,6 +186,19 @@ static int self_test(void) {
     app_key(&timing, '\\');
     if (fabs(timing.lyric_offset) > 0.0001) return 1;
     lyrics_free(timing.lyrics);
+    Library *artists = xmalloc(sizeof *artists);
+    library_add(artists, (Track){.title=xstrdup("Two"), .artist=xstrdup("Beta"), .album=xstrdup("B"), .number=2});
+    library_add(artists, (Track){.title=xstrdup("Two"), .artist=xstrdup("Alpha"), .album=xstrdup("A"), .number=2});
+    library_add(artists, (Track){.title=xstrdup("One"), .artist=xstrdup("Beta"), .album=xstrdup("B"), .number=1});
+    library_add(artists, (Track){.title=xstrdup("One"), .artist=xstrdup("Alpha"), .album=xstrdup("A"), .number=1});
+    library_sort(artists);
+    if (artists->len != 4 ||
+        strcmp(artists->items[0].artist, "Alpha") ||
+        strcmp(artists->items[0].title, "One") ||
+        strcmp(artists->items[1].artist, "Alpha") ||
+        strcmp(artists->items[2].artist, "Beta") ||
+        strcmp(artists->items[2].title, "One")) return 1;
+    free_library(artists);
     puts("TMP C tests passed");
     return 0;
 }

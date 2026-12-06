@@ -5,19 +5,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 #include <wchar.h>
 #include <wctype.h>
 
-#define RESET "\033[0m"
-#define GREEN "\033[32m"
-#define BRIGHT_GREEN "\033[92m"
-#define BLUE "\033[1;94m"
-#define DARK "\033[90m"
-#define DIM "\033[2m"
+#define RESET "\033[0;38;2;216;223;233m"
+#define GREEN "\033[38;2;159;197;212m"
+#define BRIGHT_GREEN "\033[38;2;187;218;228m"
+#define BLUE "\033[1;38;2;184;208;228m"
+#define DARK "\033[38;2;112;127;145m"
+#define DIM "\033[38;2;151;166;184m"
 #define BOLD "\033[1m"
+#define PLAYING "\033[1;38;2;169;218;203m"
+#define WARNING "\033[38;2;222;168;177m"
 
 static struct termios original;
 static bool terminal_active = false;
@@ -98,7 +101,7 @@ static void line_center(int x, int y, int w, const char *text, const char *style
     free(cut);
 }
 static void clear_full(void) {
-    fputs("\033[0m\033[2J\033[H", stdout);
+    fputs(RESET "\033[2J\033[H", stdout);
     fputs("\033_Ga=d,d=A,q=2;\033\\", stdout);
     art_generation_last = UINT32_MAX; art_last = NULL; cache.valid = false;
 }
@@ -139,7 +142,7 @@ static void draw_source(App *app) {
         free(option);
     }
     line_center(x, y + 6, w, "↑↓ select   enter open   q quit", DARK);
-    if (app->notice[0]) line_center(x, y + 7, w, app->notice, "\033[31m");
+    if (app->notice[0]) line_center(x, y + 7, w, app->notice, WARNING);
 }
 static void draw_login(App *app) {
     int w = screen_cols < 58 ? screen_cols : 58;
@@ -161,7 +164,7 @@ static void draw_login(App *app) {
         free(row); free(value);
     }
     line_center(x, y + 9, w, "tab next   enter connect   esc back", DARK);
-    if (app->notice[0]) line_center(x, y + 10, w, app->notice, "\033[31m");
+    if (app->notice[0]) line_center(x, y + 10, w, app->notice, WARNING);
 }
 static void draw_loading(App *app) {
     int w = screen_cols < 60 ? screen_cols : 60;
@@ -177,6 +180,12 @@ static void pad_field(const char *text, int max, const char *style) {
     for (int i = used; i < max; i++) putchar(' ');
     free(cut);
 }
+static bool artist_first(const App *app, size_t i) {
+    if (!i) return true;
+    const Track *curr = &app->library.items[app->visible[i]];
+    const Track *prev = &app->library.items[app->visible[i - 1]];
+    return strcasecmp(curr->artist, prev->artist) != 0;
+}
 static void draw_list(App *app, int x, int y, int w, int h) {
     int first_y = y;
     if (app->search_open && h > 1) {
@@ -184,58 +193,91 @@ static void draw_list(App *app, int x, int y, int w, int h) {
         cursor(x + 2, first_y);
         printf("/ %s▏", app->search);
         y++; h--;
-    } else {
-        erase(x, first_y, w);
-    }
+    } else erase(x, first_y, w);
     if (h <= 0 || w < 10) return;
-    if (app->selected < app->list_top) app->list_top = app->selected;
-    if (app->selected >= app->list_top + (size_t)h) app->list_top = app->selected - (size_t)h + 1;
-    if (app->list_top + (size_t)h > app->visible_len)
-        app->list_top = app->visible_len > (size_t)h ? app->visible_len - (size_t)h : 0;
-    int list_x = x + 2;
-    int total = w - 2;
-    int title = total * 40 / 100;
-    int artist = total * 22 / 100;
+    size_t selected_row = app->selected;
+    size_t total_rows = app->visible_len;
+    for (size_t i = 0; i < app->visible_len; ++i) {
+        if (artist_first(app, i)) {
+            total_rows++;
+            if (i <= app->selected) selected_row++;
+        }
+    }
+    if (selected_row < app->list_top) app->list_top = selected_row;
+    if (selected_row >= app->list_top + (size_t)h)
+        app->list_top = selected_row - (size_t)h + 1;
+    if (app->list_top + (size_t)h > total_rows)
+        app->list_top = total_rows > (size_t)h ? total_rows - (size_t)h : 0;
+    int list_x = x + 4;
+    int total = w - 4;
     int tm = 5;
-    int album = total - title - artist - tm - 3;
+    int title = total * 62 / 100;
+    int album = total - title - tm - 2;
     if (album < 1) album = 1;
-    for (int row = 0; row < h; row++) {
+    size_t index = 0;
+    size_t current_row = 0;
+    bool header = app->visible_len > 0;
+    while (index < app->visible_len && current_row < app->list_top) {
+        if (header) header = false;
+        else {
+            index++;
+            header = index < app->visible_len && artist_first(app, index);
+        }
+        current_row++;
+    }
+    for (int row = 0; row < h; ++row) {
         int line_y = y + row;
         erase(x, line_y, w);
         cursor(x, line_y);
-        if (app->visible_len > (size_t)h) {
+        if (total_rows > (size_t)h) {
             size_t scroll = app->list_top;
-            size_t total_scroll = app->visible_len - (size_t)h;
-            int thumb_size = (int)(((long long)h * h) / (app->visible_len ? app->visible_len : 1));
+            size_t total_scroll = total_rows - (size_t)h;
+            int thumb_size = (int)(((long long)h * h) / (total_rows ? total_rows : 1));
             if (thumb_size < 1) thumb_size = 1;
             if (thumb_size > h) thumb_size = h;
             int begin = total_scroll ? (int)((long long)scroll * (h - thumb_size) / total_scroll) : 0;
             printf("%s%s" RESET, row >= begin && row < begin + thumb_size ? GREEN : DARK,
                    row >= begin && row < begin + thumb_size ? "┃" : "│");
         }
-        size_t visible_index = app->list_top + (size_t)row;
-        if (visible_index >= app->visible_len) continue;
-        Track *t = &app->library.items[app->visible[visible_index]];
-        const bool selected = visible_index == app->selected;
+        if (index >= app->visible_len) continue;
+        size_t track_index = app->visible[index];
+        const Track *t = &app->library.items[track_index];
+        if (header) {
+            cursor(list_x - 2, line_y);
+            paint(t->artist, GREEN BOLD, w - 4);
+            header = false;
+            continue;
+        }
+        bool selected = index == app->selected;
+        bool playing = (int)track_index == app->current;
+        cursor(x + 1, line_y);
+        fputs(playing ? PLAYING "▶" RESET : " ", stdout);
+        fputs(selected ? BLUE "›" RESET : " ", stdout);
         cursor(list_x, line_y);
-        pad_field(t->title, title, selected ? BLUE : RESET);
+        pad_field(t->title, title, playing ? PLAYING : selected ? BLUE : RESET);
         putchar(' ');
-        pad_field(t->artist, artist, selected ? BLUE : DIM);
-        putchar(' ');
-        pad_field(t->album, album, selected ? BLUE : DARK);
+        pad_field(t->album, album, selected ? BLUE : DIM);
         putchar(' ');
         char *time = time_string(t->duration);
         pad_field(time, tm, selected ? BLUE : DARK);
         free(time);
         fputs(RESET, stdout);
+        index++;
+        header = index < app->visible_len && artist_first(app, index);
     }
-    if (!app->visible_len && h > 0) {
+    if (!app->visible_len) {
         cursor(list_x, y);
         paint(app->library.len ? "No matching songs" : "No songs found", DARK, total);
     }
 }
 static double lyric_time(const App *app) {
-    double pos = app->position + app->lyric_offset;
+    double pos = app->position;
+    if (!app->paused && app->position_updated_at && app->current >= 0) {
+        uint64_t now = clock_millis();
+        uint64_t elapsed = now >= app->position_updated_at ? now - app->position_updated_at : 0;
+        if (elapsed < 1000) pos += (double)elapsed / 1000.0;
+    }
+    pos += app->lyric_offset;
     return pos > 0 ? pos : 0;
 }
 static void draw_lyrics(App *app, int x, int y, int w, int h) {
@@ -403,6 +445,7 @@ static void draw_player(App *app) {
         cache.list_top != app->list_top || cache.visible != app->visible ||
         cache.tracks != app->library.items || cache.visible_len != app->visible_len ||
         cache.view_generation != app->view_generation ||
+        cache.current != app->current ||
         cache.search_open != app->search_open || strcmp(cache.search, app->search);
     if (list_changed) {
         draw_list(app, x, y, left_w, top_h);

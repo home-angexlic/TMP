@@ -87,6 +87,9 @@ static int track_compare(const void *left, const void *right) {
     if (a->number != b->number) return (a->number > b->number) - (a->number < b->number);
     return strcasecmp(a->title, b->title);
 }
+void library_sort(Library *lib) {
+    if (lib && lib->len > 1) qsort(lib->items, lib->len, sizeof(Track), track_compare);
+}
 static void walk(const char *path, Library *lib, unsigned depth) {
     if (depth > 64) return;
     DIR *dir = opendir(path);
@@ -109,7 +112,7 @@ Library *local_scan(const char *root) {
     if (stat(root, &st) < 0 || !S_ISDIR(st.st_mode)) return NULL;
     Library *lib = xmalloc(sizeof(*lib));
     walk(root, lib, 0);
-    qsort(lib->items, lib->len, sizeof(Track), track_compare);
+    library_sort(lib);
     return lib;
 }
 static unsigned char *read_bytes(const char *path, size_t *len, size_t limit) {

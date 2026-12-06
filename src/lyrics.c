@@ -78,8 +78,11 @@ Lyrics *lyrics_lrclib(const Track *track) {
     char *artist = curl_easy_escape(curl, track->artist ? track->artist : "", 0);
     char *title = curl_easy_escape(curl, track->title ? track->title : "", 0);
     char *album = curl_easy_escape(curl, track->album ? track->album : "", 0);
-    char *url = sformat("https://lrclib.net/api/get?artist_name=%s&track_name=%s&album_name=%s&duration=%u",
-        artist ? artist : "", title ? title : "", album ? album : "", (unsigned)(track->duration > 0 ? track->duration : 0));
+    char *url = track->duration > 0
+        ? sformat("https://lrclib.net/api/get?artist_name=%s&track_name=%s&album_name=%s&duration=%u",
+            artist ? artist : "", title ? title : "", album ? album : "", (unsigned)round(track->duration))
+        : sformat("https://lrclib.net/api/get?artist_name=%s&track_name=%s&album_name=%s",
+            artist ? artist : "", title ? title : "", album ? album : "");
     curl_free(artist); curl_free(title); curl_free(album); curl_easy_cleanup(curl);
     size_t len = 0;
     unsigned char *bytes = http_bytes(url, &len, 1024 * 1024);
@@ -88,6 +91,13 @@ Lyrics *lyrics_lrclib(const Track *track) {
     json_object *obj = json_tokener_parse((char *)bytes);
     free(bytes);
     if (!obj) return NULL;
+    json_object *duration = NULL;
+    if (track->duration > 0 && json_object_object_get_ex(obj, "duration", &duration) &&
+        (json_object_is_type(duration, json_type_double) || json_object_is_type(duration, json_type_int)) &&
+        fabs(json_object_get_double(duration) - track->duration) > 3.0) {
+        json_object_put(obj);
+        return NULL;
+    }
     Lyrics *l = NULL;
     json_object *v = NULL;
     if (json_object_object_get_ex(obj, "syncedLyrics", &v) && json_object_is_type(v, json_type_string))
