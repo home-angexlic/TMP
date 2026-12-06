@@ -61,7 +61,7 @@ static struct {
     const Lyrics *lyrics;
     int lyric_frame, current, volume;
     unsigned generation;
-    bool paused, shuffle, cava_installed;
+    bool paused, shuffle, cava_installed, cava_ready, cava_failed;
     int64_t elapsed_second;
     double duration;
     unsigned char bars[64];
@@ -204,6 +204,37 @@ static bool artist_first(const App *app, size_t i) {
     const Track *prev = &app->library.items[app->visible[i - 1]];
     return strcasecmp(curr->artist, prev->artist) != 0;
 }
+static size_t *display_rows;
+static size_t display_len;
+static const size_t *display_visible;
+static size_t display_visible_len;
+static unsigned display_generation = UINT32_MAX;
+static void display_prepare(const App *app) {
+    if (display_generation == app->view_generation &&
+        display_visible == app->visible && display_visible_len == app->visible_len) return;
+    free(display_rows);
+    display_rows = NULL;
+    display_len = 0;
+    display_visible = app->visible;
+    display_visible_len = app->visible_len;
+    display_generation = app->view_generation;
+    if (!app->visible_len || app->visible_len > SIZE_MAX / (2 * sizeof(size_t))) return;
+    display_rows = xmalloc(app->visible_len * 2 * sizeof(size_t));
+    for (size_t i = 0; i < app->visible_len; ++i) {
+        if (artist_first(app, i)) display_rows[display_len++] = i * 2;
+        display_rows[display_len++] = i * 2 + 1;
+    }
+}
+static size_t display_track_row(size_t index) {
+    size_t lo = 0, hi = display_len;
+    size_t target = index * 2 + 1;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (display_rows[mid] < target) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
 static void draw_list(App *app, int x, int y, int w, int h) {
     int first_y = y;
     if (app->search_open && h > 1) {
@@ -213,14 +244,9 @@ static void draw_list(App *app, int x, int y, int w, int h) {
         y++; h--;
     } else erase(x, first_y, w);
     if (h <= 0 || w < 10) return;
-    size_t selected_row = app->selected;
-    size_t total_rows = app->visible_len;
-    for (size_t i = 0; i < app->visible_len; ++i) {
-        if (artist_first(app, i)) {
-            total_rows++;
-            if (i <= app->selected) selected_row++;
-        }
-    }
+    display_prepare(app);
+    size_t selected_row = display_track_row(app->selected);
+    size_t total_rows = display_len;
     if (selected_row < app->list_top) app->list_top = selected_row;
     if (selected_row >= app->list_top + (size_t)h)
         app->list_top = selected_row - (size_t)h + 1;
@@ -232,17 +258,6 @@ static void draw_list(App *app, int x, int y, int w, int h) {
     int title = total * 62 / 100;
     int album = total - title - tm - 2;
     if (album < 1) album = 1;
-    size_t index = 0;
-    size_t current_row = 0;
-    bool header = app->visible_len > 0;
-    while (index < app->visible_len && current_row < app->list_top) {
-        if (header) header = false;
-        else {
-            index++;
-            header = index < app->visible_len && artist_first(app, index);
-        }
-        current_row++;
-    }
     for (int row = 0; row < h; ++row) {
         int line_y = y + row;
         erase(x, line_y, w);
@@ -257,13 +272,15 @@ static void draw_list(App *app, int x, int y, int w, int h) {
             printf("%s%s" RESET, row >= begin && row < begin + thumb_size ? GREEN : DARK,
                    row >= begin && row < begin + thumb_size ? "┃" : "│");
         }
-        if (index >= app->visible_len) continue;
+        size_t visual_row = app->list_top + (size_t)row;
+        if (visual_row >= display_len) continue;
+        size_t code = display_rows[visual_row];
+        size_t index = code >> 1;
         size_t track_index = app->visible[index];
         const Track *t = &app->library.items[track_index];
-        if (header) {
+        if (!(code & 1)) {
             cursor(list_x - 2, line_y);
             paint(t->artist, ACCENT_BOLD, w - 4);
-            header = false;
             continue;
         }
         bool selected = index == app->selected;
@@ -282,8 +299,6 @@ static void draw_list(App *app, int x, int y, int w, int h) {
         pad_field(time, tm, selected ? BLUE : DARK);
         free(time);
         fputs(RESET, stdout);
-        index++;
-        header = index < app->visible_len && artist_first(app, index);
     }
     if (!app->visible_len) {
         cursor(list_x, y);
@@ -355,6 +370,14 @@ static void draw_cava(App *app, int y, int h) {
         cursor(3, y + row);
         if (!app->cava.installed) {
             if (row == 0) paint("install cava + pactl for the audio visualizer", DARK, screen_cols - 6);
+            continue;
+        }
+        if (atomic_load(&app->cava.failed)) {
+            if (row == 0) paint("Cava: isolated audio routing unavailable", DARK, screen_cols - 6);
+            continue;
+        }
+        if (!atomic_load(&app->cava.ready)) {
+            if (row == 0) paint("Cava: connecting to TMP audio...", DARK, screen_cols - 6);
             continue;
         }
         if (!bars_n) continue;
@@ -509,12 +532,17 @@ static void draw_player(App *app) {
             count = app->cava.count;
             pthread_mutex_unlock(&app->cava.mutex);
         }
+        bool ready = atomic_load(&app->cava.ready);
+        bool failed = atomic_load(&app->cava.failed);
         if (force || cache.cava_installed != app->cava.installed ||
+            cache.cava_ready != ready || cache.cava_failed != failed ||
             cache.bar_count != count || memcmp(cache.bars, bars, sizeof bars)) {
             draw_cava(app, y + top_h, 5);
             memcpy(cache.bars, bars, sizeof bars);
             cache.bar_count = count;
             cache.cava_installed = app->cava.installed;
+            cache.cava_ready = ready;
+            cache.cava_failed = failed;
         }
         cache.cava_draw_at = clock_millis();
     }
@@ -588,6 +616,33 @@ static void draw_settings(const App *app) {
     line_center(x, y + 16, w, "ANSI 0-15 colors from your terminal theme", DIM);
     line_center(x, y + 17, w, "↑↓ select   ←→ change   Enter select   Esc back", DARK);
 }
+static uint64_t static_mix(uint64_t hash, const char *text) {
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p)
+        hash = (hash ^ *p) * UINT64_C(1099511628211);
+    return hash;
+}
+static uint64_t static_signature(const App *app) {
+    uint64_t h = UINT64_C(1469598103934665603);
+    const int fields[] = {
+        (int)app->screen, (int)app->source_choice, app->login_focus, app->menu_selected,
+        app->settings_selected, app->config.terminal_color, app->config.scroll_delay_ms,
+        app->config.show_artwork, app->config.show_lyrics, app->config.show_visualizer,
+        (int)app->menu_return
+    };
+    for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
+        unsigned value = (unsigned)fields[i];
+        for (int byte = 0; byte < 4; ++byte) {
+            h = (h ^ (value & 255u)) * UINT64_C(1099511628211);
+            value >>= 8;
+        }
+    }
+    h = static_mix(h, app->notice);
+    h = static_mix(h, app->loading);
+    h = static_mix(h, app->login_url);
+    h = static_mix(h, app->login_user);
+    h = static_mix(h, app->login_pass);
+    return h;
+}
 void ui_draw(App *app) {
     theme_update(&app->config);
     struct winsize wins = {0};
@@ -595,8 +650,16 @@ void ui_draw(App *app) {
     if (!wins.ws_col || !wins.ws_row) return;
     screen_cols = wins.ws_col;
     screen_rows = wins.ws_row;
-    if (size_last_w != screen_cols || size_last_h != screen_rows || screen_last != app->screen) {
+    static uint64_t last_static_signature;
+    bool screen_changed = size_last_w != screen_cols || size_last_h != screen_rows ||
+                          screen_last != app->screen;
+    if (app->screen != SCREEN_PLAYER) {
+        uint64_t signature = static_signature(app);
+        if (!screen_changed && signature == last_static_signature) return;
+        last_static_signature = signature;
         clear_full();
+    } else if (screen_changed) clear_full();
+    if (screen_changed) {
         size_last_w = screen_cols; size_last_h = screen_rows;
         screen_last = app->screen;
     }

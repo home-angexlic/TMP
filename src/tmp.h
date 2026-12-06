@@ -57,6 +57,11 @@ typedef struct {
     unsigned char bars[64];
     size_t count;
     char *source, *config_path;
+    char *output_sink;
+    char sink_name[80], monitor_name[96];
+    long module_id;
+    unsigned last_stream;
+    atomic_bool ready, failed;
     bool installed;
 } Cava;
 

@@ -61,6 +61,8 @@ Press **Esc** for the menu → **Settings**. Choose an accent from your terminal
 
 Timing controls apply to synced lyrics for the current song. Plain lyrics have no timestamps, so their scrolling is approximate.
 
+The visualizer captures **TMP audio only** using a temporary PulseAudio/PipeWire virtual output. Other apps are not captured, and TMP restores its original audio route when the visualizer stops. If private routing is unavailable, the visualizer shows an error rather than capturing system-wide sound.
+
 ## Config
 
 `~/.config/tmp/config.json`

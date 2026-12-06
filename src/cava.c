@@ -2,6 +2,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <json-c/json.h>
+#include <ctype.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -15,58 +17,119 @@ static char *capture_text(char *const argv[]) {
     if (run_capture(argv, &bytes, &len, 2500, 256 * 1024) != 0) return NULL;
     return (char *)bytes;
 }
-static char *audio_monitor(void) {
-    char *inputs[] = {"pactl", "--format=json", "list", "sink-inputs", NULL};
-    char *sinks[] = {"pactl", "list", "short", "sinks", NULL};
-    char *sources[] = {"pactl", "list", "short", "sources", NULL};
-    char *default_args[] = {"pactl", "get-default-sink", NULL};
-    char *list = capture_text(sinks);
-    char *sink = NULL;
-    char *all_inputs = capture_text(inputs);
-    if (all_inputs && list) {
-        json_object *root = json_tokener_parse(all_inputs);
-        if (root && json_object_is_type(root, json_type_array)) {
-            size_t n = json_object_array_length(root);
-            for (size_t i = 0; i < n; ++i) {
-                json_object *item = json_object_array_get_idx(root, i), *props = NULL, *id = NULL, *sid = NULL;
-                if (!json_object_object_get_ex(item, "properties", &props) ||
-                    !json_object_object_get_ex(props, "application.process.id", &id) ||
-                    !json_object_object_get_ex(item, "sink", &sid)) continue;
-                const char *pid = json_object_get_string(id);
-                const char *want = getenv("TMP_MPV_PID");
-                if (!want || strcmp(pid, want)) continue;
-                char *save = NULL;
-                for (char *line = strtok_r(list, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-                    unsigned idnum = 0; char name[256] = {0};
-                    if (sscanf(line, "%u %255s", &idnum, name) == 2 && idnum == (unsigned)json_object_get_int(sid)) {
-                        sink = xstrdup(name); break;
-                    }
-                }
-                if (sink) break;
-            }
-        }
-        if (root) json_object_put(root);
+static char *default_sink(void) {
+    char *args[] = {"pactl", "get-default-sink", NULL};
+    char *sink = capture_text(args);
+    if (!sink) return NULL;
+    sink[strcspn(sink, "\r\n")] = 0;
+    if (!*sink || strchr(sink, ' ') || strchr(sink, '\t')) {
+        free(sink);
+        return NULL;
     }
-    free(all_inputs); free(list);
-    if (!sink) {
-        sink = capture_text(default_args);
-        if (sink) sink[strcspn(sink, "\r\n")] = 0;
+    return sink;
+}
+static long module_number(const char *text) {
+    if (!text) return -1;
+    char *end = NULL;
+    errno = 0;
+    long id = strtol(text, &end, 10);
+    if (errno || end == text || id < 0) return -1;
+    while (*end && isspace((unsigned char)*end)) end++;
+    return *end ? -1 : id;
+}
+static void unload_route(Cava *c) {
+    if (c->module_id >= 0) {
+        char id[32];
+        snprintf(id, sizeof id, "%ld", c->module_id);
+        char *args[] = {"pactl", "unload-module", id, NULL};
+        char *result = capture_text(args);
+        free(result);
+        c->module_id = -1;
     }
-    if (!sink || !*sink) { free(sink); return NULL; }
-    char *monitor = sformat("%s.monitor", sink);
-    free(sink);
-    char *available = capture_text(sources);
+}
+static bool monitor_exists(const char *monitor) {
+    char *args[] = {"pactl", "list", "short", "sources", NULL};
+    char *sources = capture_text(args);
+    if (!sources) return false;
     bool found = false;
-    if (available) {
-        char *save = NULL;
-        for (char *line = strtok_r(available, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-            unsigned no; char name[512];
-            if (sscanf(line, "%u %511s", &no, name) == 2 && !strcmp(name, monitor)) found = true;
+    char *save = NULL;
+    for (char *line = strtok_r(sources, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        unsigned number = 0;
+        char name[192];
+        if (sscanf(line, "%u %191s", &number, name) == 2 && !strcmp(name, monitor)) {
+            found = true;
+            break;
         }
     }
-    free(available);
-    if (!found) { free(monitor); return NULL; }
-    return monitor;
+    free(sources);
+    return found;
+}
+static bool prepare_route(Cava *c) {
+    c->output_sink = default_sink();
+    if (!c->output_sink) return false;
+    snprintf(c->sink_name, sizeof c->sink_name, "tmp_visual_%ld", (long)getpid());
+    snprintf(c->monitor_name, sizeof c->monitor_name, "%s.monitor", c->sink_name);
+    char *master = sformat("master=%s", c->output_sink);
+    char *name = sformat("sink_name=%s", c->sink_name);
+    char *args[] = {"pactl", "load-module", "module-remap-sink", master, name, NULL};
+    char *output = capture_text(args);
+    c->module_id = module_number(output);
+    free(master); free(name); free(output);
+    if (c->module_id < 0) return false;
+    char *now = default_sink();
+    if (now && !strcmp(now, c->sink_name)) {
+        char *restore[] = {"pactl", "set-default-sink", c->output_sink, NULL};
+        free(capture_text(restore));
+    }
+    free(now);
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        if (monitor_exists(c->monitor_name)) return true;
+        usleep(100000);
+    }
+    unload_route(c);
+    return false;
+}
+static int mpv_stream_index(void) {
+    const char *want = getenv("TMP_MPV_PID");
+    if (!want || !*want) return -1;
+    char *args[] = {"pactl", "--format=json", "list", "sink-inputs", NULL};
+    char *bytes = capture_text(args);
+    if (!bytes) return -1;
+    json_object *root = json_tokener_parse(bytes);
+    free(bytes);
+    if (!root || !json_object_is_type(root, json_type_array)) {
+        if (root) json_object_put(root);
+        return -1;
+    }
+    int index = -1;
+    size_t count = json_object_array_length(root);
+    for (size_t i = 0; i < count; ++i) {
+        json_object *stream = json_object_array_get_idx(root, i);
+        json_object *properties = NULL, *pid = NULL, *number = NULL;
+        if (!json_object_object_get_ex(stream, "properties", &properties) ||
+            !json_object_object_get_ex(properties, "application.process.id", &pid) ||
+            !json_object_object_get_ex(stream, "index", &number)) continue;
+        const char *found = json_object_get_string(pid);
+        if (found && !strcmp(found, want)) {
+            index = json_object_get_int(number);
+            break;
+        }
+    }
+    json_object_put(root);
+    return index;
+}
+static void route_mpv(Cava *c, bool restore) {
+    if (!c->output_sink || !c->sink_name[0]) return;
+    int index = mpv_stream_index();
+    if (index < 0) return;
+    if (!restore && c->last_stream == (unsigned)index) return;
+    char stream[32];
+    snprintf(stream, sizeof stream, "%d", index);
+    char *args[] = {"pactl", "move-sink-input", stream,
+                    restore ? c->output_sink : c->sink_name, NULL};
+    char *result = capture_text(args);
+    if (result && !restore) c->last_stream = (unsigned)index;
+    free(result);
 }
 static void stop_cava(Cava *c) {
     if (c->pid > 0) {
@@ -88,13 +151,13 @@ static void start_cava(Cava *c, const char *monitor) {
     if (config < 0) return;
     c->config_path = xstrdup(template);
     char *settings = sformat(
-        "[general]\nbars = 64\nframerate = 20\n[input]\nmethod = pulse\nsource = %s\n"
+        "[general]\nbars = 64\nframerate = 12\n[input]\nmethod = pulse\nsource = %s\n"
         "[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\n"
         "ascii_max_range = 40\nbar_delimiter = 59\nframe_delimiter = 10\n", monitor);
     (void)write(config, settings, strlen(settings));
     close(config); free(settings);
     int fds[2];
-    if (pipe2(fds, O_CLOEXEC) < 0) return;
+    if (pipe2(fds, O_CLOEXEC) < 0) { stop_cava(c); return; }
     pid_t pid = fork();
     if (pid < 0) { close(fds[0]); close(fds[1]); return; }
     if (!pid) {
@@ -126,47 +189,63 @@ static void update_bars(Cava *c, const char *line) {
 }
 static void *cava_loop(void *arg) {
     Cava *c = arg;
-    char *source = NULL;
-    uint64_t checked = 0;
-    char line[8192]; size_t used = 0;
+    if (!prepare_route(c)) {
+        free(c->output_sink);
+        c->output_sink = NULL;
+        atomic_store(&c->failed, true);
+        return NULL;
+    }
+    atomic_store(&c->ready, true);
+    start_cava(c, c->monitor_name);
+    uint64_t checked = 0, last_spawn = clock_millis();
+    char line[8192];
+    size_t used = 0;
     while (atomic_load(&c->running)) {
-        if (clock_millis() - checked > 2500) {
-            char *new_source = audio_monitor();
-            if ((!source && new_source) || (source && !new_source) ||
-                (source && new_source && strcmp(source, new_source))) {
-                start_cava(c, new_source);
-                free(source); source = new_source;
-                used = 0;
-            } else free(new_source);
-            checked = clock_millis();
+        uint64_t now = clock_millis();
+        if (now - checked >= 1200) {
+            route_mpv(c, false);
+            checked = now;
         }
-        if (c->outfd < 0) { usleep(100000); continue; }
-        struct pollfd pfd = { .fd = c->outfd, .events = POLLIN };
+        if (c->outfd < 0) {
+            if (now - last_spawn > 5000) {
+                start_cava(c, c->monitor_name);
+                last_spawn = now;
+            }
+            usleep(100000);
+            continue;
+        }
+        struct pollfd pfd = {.fd = c->outfd, .events = POLLIN};
         int rc = poll(&pfd, 1, 100);
         if (rc <= 0) continue;
         if (pfd.revents & (POLLERR | POLLHUP)) { stop_cava(c); continue; }
         char buffer[2048];
         ssize_t n = read(c->outfd, buffer, sizeof buffer);
         if (n <= 0) { stop_cava(c); continue; }
-        for (ssize_t i = 0; i < n; i++) {
+        for (ssize_t i = 0; i < n; ++i) {
             if (buffer[i] == '\n') { line[used] = '\0'; update_bars(c, line); used = 0; }
             else if (used + 1 < sizeof line) line[used++] = buffer[i];
             else used = 0;
         }
     }
     stop_cava(c);
-    free(source);
+    route_mpv(c, true);
+    unload_route(c);
+    free(c->output_sink);
+    c->output_sink = NULL;
+    atomic_store(&c->ready, false);
     return NULL;
 }
 bool cava_start(Cava *c) {
     memset(c, 0, sizeof *c);
-    c->pid = -1; c->outfd = -1;
+    c->pid = -1; c->outfd = -1; c->module_id = -1; c->last_stream = UINT_MAX;
     pthread_mutex_init(&c->mutex, NULL);
     c->installed = have_command("cava") && have_command("pactl");
     if (!c->installed) return false;
     atomic_store(&c->running, true);
     if (pthread_create(&c->thread, NULL, cava_loop, c) != 0) {
-        atomic_store(&c->running, false); return false;
+        atomic_store(&c->running, false);
+        atomic_store(&c->failed, true);
+        return false;
     }
     return true;
 }
