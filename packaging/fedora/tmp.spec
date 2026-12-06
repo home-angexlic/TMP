@@ -1,7 +1,7 @@
 Name:           tmp-terminal-music-player
 Version:        0.1.0
 Release:        1%{?dist}
-Summary:        Lightweight terminal music player written in C
+Summary:        Terminal music player
 License:        MIT
 URL:            https://github.com/home-angexlic/TMP
 Source0:        %{name}-%{version}.tar.gz
@@ -21,8 +21,7 @@ Recommends:     cava
 Recommends:     pulseaudio-utils
 
 %description
-TMP plays local music and Navidrome streams from the terminal.
-Includes synchronized lyrics, album artwork, and a Cava visualizer.
+Terminal music player.
 
 %prep
 %autosetup

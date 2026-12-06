@@ -1,5 +1,5 @@
 tmp-terminal-music-player (0.1.0) unstable; urgency=medium
 
-  * Initial locally built Debian package.
+  * Release.
 
  -- TMP Contributors <noreply@github.com>  Sun, 06 Dec 2026 18:00:00 +0100

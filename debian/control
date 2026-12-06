@@ -11,6 +11,5 @@ Package: tmp-terminal-music-player
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, mpv, ffmpeg
 Recommends: cava, pulseaudio-utils
-Description: Terminal music player written in C
- TMP plays local files and Navidrome streams inside a terminal,
- with synchronized lyrics, album art and an optional visualizer.
+Description: Terminal music player
+ Local music and Navidrome playback.
