@@ -52,7 +52,11 @@ Run `tmp` in Bash or Fish.
 | `n` / `p` | Next / previous |
 | `x` | Shuffle |
 | `/` | Search |
+| `[` / `]` | Lyrics earlier / later by 0.25s |
+| `\` | Reset lyric timing |
 | `q` | Quit |
+
+Timing controls apply to synced lyrics for the current song. Plain lyrics have no timestamps, so their scrolling is approximate.
 
 ## Config
 

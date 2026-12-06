@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <unistd.h>
 
 #define K_UP 1001
@@ -156,6 +157,35 @@ static int self_test(void) {
     if (login.login_focus != 1) return 1;
     key_csi(&login, "57352u");
     if (login.login_focus != 0) return 1;
+    Lyrics *offset = lyrics_parse("[00:02.00]First\n[offset:+750]\n[00:01.50]Second\n");
+    if (!offset || offset->synced_len != 2 ||
+        fabs(offset->synced[0].time - 0.75) > 0.0001 ||
+        fabs(offset->synced[1].time - 1.25) > 0.0001) return 1;
+    lyrics_free(offset);
+    Lyrics *negative = lyrics_parse("[offset:-500]\n[00:01.00]Late\n");
+    if (!negative || negative->synced_len != 1 ||
+        fabs(negative->synced[0].time - 1.5) > 0.0001) return 1;
+    lyrics_free(negative);
+    Lyrics sorted = {0};
+    sorted.synced = xmalloc(2 * sizeof(LyricLine));
+    sorted.synced_len = 2;
+    sorted.synced[0] = (LyricLine){10, xstrdup("later")};
+    sorted.synced[1] = (LyricLine){2, xstrdup("earlier")};
+    lyrics_sort(&sorted);
+    if (sorted.synced[0].time != 2 || sorted.synced[1].time != 10) return 1;
+    free(sorted.synced[0].text); free(sorted.synced[1].text); free(sorted.synced);
+    App timing = {0};
+    timing.screen = SCREEN_PLAYER;
+    timing.current = 0;
+    timing.lyrics = lyrics_parse("[00:02.00]One\n");
+    app_key(&timing, '[');
+    if (fabs(timing.lyric_offset - 0.25) > 0.0001) return 1;
+    app_key(&timing, ']');
+    if (fabs(timing.lyric_offset) > 0.0001) return 1;
+    app_key(&timing, '[');
+    app_key(&timing, '\\');
+    if (fabs(timing.lyric_offset) > 0.0001) return 1;
+    lyrics_free(timing.lyrics);
     puts("TMP C tests passed");
     return 0;
 }

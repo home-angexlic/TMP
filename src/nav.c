@@ -246,5 +246,6 @@ Lyrics *nav_lyrics(const Credentials *c, const char *id) {
         }
     }
     json_object_put(res);
+    lyrics_sort(lyrics);
     return lyrics;
 }

@@ -79,7 +79,7 @@ typedef struct {
     int *remaining; size_t remain_len, remain_cap;
     int *forward; size_t forward_len, forward_cap;
     unsigned generation;
-    double position, duration;
+    double position, duration, lyric_offset;
     int volume;
     bool shuffle, paused, running;
     bool search_open, search_pending;
@@ -131,6 +131,7 @@ Lyrics *nav_lyrics(const Credentials *c, const char *id);
 char *nav_stream_url(const Credentials *c, const char *id);
 unsigned char *http_bytes(const char *url, size_t *len, size_t max_size);
 Lyrics *lyrics_parse(const char *text);
+void lyrics_sort(Lyrics *lyrics);
 Lyrics *lyrics_lrclib(const Track *track);
 void lyrics_free(Lyrics *l);
 Artwork *art_decode(const unsigned char *bytes, size_t len);

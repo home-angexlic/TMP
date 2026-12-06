@@ -234,6 +234,10 @@ static void draw_list(App *app, int x, int y, int w, int h) {
         paint(app->library.len ? "No matching songs" : "No songs found", DARK, total);
     }
 }
+static double lyric_time(const App *app) {
+    double pos = app->position + app->lyric_offset;
+    return pos > 0 ? pos : 0;
+}
 static void draw_lyrics(App *app, int x, int y, int w, int h) {
     if (!app->config.show_lyrics) return;
     if (h <= 0 || w <= 0) return;
@@ -247,7 +251,7 @@ static void draw_lyrics(App *app, int x, int y, int w, int h) {
         size_t low = 0, high = lyrics->synced_len;
         while (low < high) {
             size_t mid = low + (high - low) / 2;
-            if (lyrics->synced[mid].time <= app->position) low = mid + 1;
+            if (lyrics->synced[mid].time <= lyric_time(app)) low = mid + 1;
             else high = mid;
         }
         if (low) active = (int)low - 1;
@@ -264,6 +268,9 @@ static void draw_lyrics(App *app, int x, int y, int w, int h) {
                         distance == 0 ? GREEN BOLD : distance == 1 ? DIM : DARK);
         }
     } else if (lyrics->plain_len) {
+        line_center(x, y, w, "Plain lyrics (no timestamps)", DARK);
+        y++; h--;
+        if (!h) return;
         size_t max_scroll = lyrics->plain_len > (size_t)h ? lyrics->plain_len - (size_t)h : 0;
         double fraction = app->duration > 0 ? app->position / app->duration : 0;
         if (fraction < 0) fraction = 0;
@@ -351,7 +358,7 @@ static void draw_hints(App *app, int y) {
     int x = 3, w = screen_cols - 6;
     erase(x, y, w); cursor(x, y);
     const char *hints = app->notice[0] ? app->notice :
-        "↑↓ move   ⏎ play   ←→ seek   / search   < > volume   x shuffle   space pause   n/p skip   q quit";
+        "↑↓ move  ⏎ play  ←→ seek  [ earlier  ] later  \\ reset  / search  x shuffle  q quit";
     paint(hints, DARK, w);
 }
 static bool kitty_supported(void) {
@@ -367,7 +374,7 @@ static int lyric_frame(const App *app, int height) {
         size_t low = 0, high = lyrics->synced_len;
         while (low < high) {
             size_t mid = low + (high - low) / 2;
-            if (lyrics->synced[mid].time <= app->position) low = mid + 1;
+            if (lyrics->synced[mid].time <= lyric_time(app)) low = mid + 1;
             else high = mid;
         }
         return (int)low - 1;

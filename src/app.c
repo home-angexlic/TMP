@@ -205,6 +205,7 @@ void app_play(App *app, int idx, bool manual) {
     app->current = idx;
     app->position = 0;
     app->duration = track->duration;
+    app->lyric_offset = 0;
     app->paused = false;
     app->generation++;
     artwork_free(app->art); app->art = NULL;
@@ -446,6 +447,20 @@ void app_key(App *app, int key) {
     case 'n': app_next(app); break;
     case 'p': app_prev(app); break;
     case '/': app->search_open = true; break;
+    case '[':
+    case ']':
+        if (app->current >= 0 && app->lyrics && app->lyrics->synced_len) {
+            double change = key == '[' ? 0.25 : -0.25;
+            app->lyric_offset = fmax(-10.0, fmin(10.0, app->lyric_offset + change));
+            app_notice(app, key == '[' ? "Lyrics earlier by 0.25s" : "Lyrics later by 0.25s");
+        }
+        break;
+    case '\\':
+        if (app->current >= 0) {
+            app->lyric_offset = 0;
+            app_notice(app, "Lyrics timing reset");
+        }
+        break;
     case 'q': app->running = false; break;
     }
 }

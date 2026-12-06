@@ -2,6 +2,8 @@
 #include <ctype.h>
 #include <curl/curl.h>
 #include <json-c/json.h>
+#include <math.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,12 +19,29 @@ static int by_time(const void *a, const void *b) {
     const LyricLine *left = a, *right = b;
     return (left->time > right->time) - (left->time < right->time);
 }
+void lyrics_sort(Lyrics *l) {
+    if (l && l->synced_len > 1) qsort(l->synced, l->synced_len, sizeof(LyricLine), by_time);
+}
 Lyrics *lyrics_parse(const char *text) {
     if (!text || !*text) return NULL;
     Lyrics *l = xmalloc(sizeof *l);
     char *copy = xstrdup(text);
     char *save = NULL;
+    long offset_ms = 0;
     for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+        if ((unsigned char)line[0] == 0xef && (unsigned char)line[1] == 0xbb &&
+            (unsigned char)line[2] == 0xbf) line += 3;
+        size_t end = strlen(line);
+        while (end && (line[end - 1] == '\r' || line[end - 1] == ' ')) line[--end] = 0;
+        if (!strncasecmp(line, "[offset:", 8)) {
+            char *tail = NULL;
+            errno = 0;
+            long value = strtol(line + 8, &tail, 10);
+            while (tail && (*tail == ' ' || *tail == '\t')) tail++;
+            if (!errno && tail != line + 8 && tail && *tail == ']' && !tail[1] &&
+                value >= -600000 && value <= 600000) offset_ms = value;
+            continue;
+        }
         size_t used = 0;
         double stamps[32]; size_t count = 0;
         while (line[used] == '[' && count < 32) {
@@ -44,7 +63,9 @@ Lyrics *lyrics_parse(const char *text) {
     }
     free(copy);
     if (l->synced_len) {
-        qsort(l->synced, l->synced_len, sizeof(LyricLine), by_time);
+        for (size_t i = 0; i < l->synced_len; ++i)
+            l->synced[i].time = fmax(0.0, l->synced[i].time - (double)offset_ms / 1000.0);
+        lyrics_sort(l);
         for (size_t i = 0; i < l->plain_len; ++i) free(l->plain[i]);
         free(l->plain); l->plain = NULL; l->plain_len = 0;
     }
