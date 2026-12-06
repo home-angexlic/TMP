@@ -199,6 +199,19 @@ static int self_test(void) {
         strcmp(artists->items[2].artist, "Beta") ||
         strcmp(artists->items[2].title, "One")) return 1;
     free_library(artists);
+    App menu = {0};
+    menu.screen = SCREEN_PLAYER;
+    app_key(&menu, K_ESC);
+    if (menu.screen != SCREEN_MENU || menu.menu_return != SCREEN_PLAYER) return 1;
+    app_key(&menu, K_DOWN);
+    app_key(&menu, K_ENTER);
+    if (menu.screen != SCREEN_SETTINGS || menu.settings_selected != 0) return 1;
+    app_key(&menu, K_ESC);
+    if (menu.screen != SCREEN_MENU) return 1;
+    app_key(&menu, K_ESC);
+    if (menu.screen != SCREEN_PLAYER) return 1;
+    if (!config_valid_accent("#FCC440") || !config_valid_accent("#0a1b2c") ||
+        config_valid_accent("#abcdef0") || config_valid_accent("#XYZ012")) return 1;
     puts("TMP C tests passed");
     return 0;
 }

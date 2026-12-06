@@ -196,6 +196,20 @@ static void *extras_worker(void *arg) {
     free(task);
     return NULL;
 }
+static void request_extras(App *app, Track *track) {
+    ExtrasTask *task = xmalloc(sizeof *task);
+    task->app = app;
+    task->want_artwork = app->config.show_artwork;
+    task->want_lyrics = app->config.show_lyrics;
+    task->generation = app->generation;
+    task->track = (Track){ .title = xstrdup(track->title), .artist = xstrdup(track->artist),
+        .album = xstrdup(track->album), .path = track->path ? xstrdup(track->path) : NULL,
+        .id = track->id ? xstrdup(track->id) : NULL, .duration = track->duration };
+    task->creds = creds_copy(app->creds);
+    pthread_t tid;
+    if (pthread_create(&tid, NULL, extras_worker, task) == 0) pthread_detach(tid);
+    else { credentials_free(task->creds); free_track(&task->track); free(task); app_notice(app, "Could not load artwork and lyrics"); }
+}
 void app_play(App *app, int idx, bool manual) {
     if (idx < 0 || (size_t)idx >= app->library.len || app->mpv.pid < 0) return;
     Track *track = &app->library.items[idx];
@@ -221,18 +235,7 @@ void app_play(App *app, int idx, bool manual) {
     app->lyrics_ready = false;
     for (size_t i = 0; i < app->visible_len; i++)
         if ((int)app->visible[i] == idx) { app->selected = i; break; }
-    ExtrasTask *task = xmalloc(sizeof *task);
-    task->app = app;
-    task->want_artwork = app->config.show_artwork;
-    task->want_lyrics = app->config.show_lyrics;
-    task->generation = app->generation;
-    task->track = (Track){ .title = xstrdup(track->title), .artist = xstrdup(track->artist),
-        .album = xstrdup(track->album), .path = track->path ? xstrdup(track->path) : NULL,
-        .id = track->id ? xstrdup(track->id) : NULL, .duration = track->duration };
-    task->creds = creds_copy(app->creds);
-    pthread_t tid;
-    if (pthread_create(&tid, NULL, extras_worker, task) == 0) pthread_detach(tid);
-    else { credentials_free(task->creds); free_track(&task->track); free(task); app_notice(app, "Could not load artwork and lyrics"); }
+    request_extras(app, track);
 }
 void app_next(App *app) {
     if (!app->visible_len) return;
@@ -394,6 +397,57 @@ static void move_selection(App *app, int delta) {
 void app_mouse(App *app, int direction) {
     if (app->screen == SCREEN_PLAYER && !app->search_open) move_selection(app, direction);
 }
+static void menu_open(App *app) {
+    app->menu_return = app->screen;
+    app->menu_selected = 0;
+    app->screen = SCREEN_MENU;
+}
+static void refresh_extras(App *app) {
+    if (app->current < 0 || (size_t)app->current >= app->library.len) return;
+    app->generation++;
+    artwork_free(app->art); app->art = NULL;
+    lyrics_free(app->lyrics); app->lyrics = NULL;
+    app->lyrics_ready = false;
+    request_extras(app, &app->library.items[app->current]);
+}
+static void settings_change(App *app, int direction) {
+    Config *config = &app->config;
+    switch (app->settings_selected) {
+    case 0:
+        config->color_scheme = (config->color_scheme + 7 + (direction > 0 ? 1 : -1)) % 7;
+        break;
+    case 1:
+        app->color_input[0] = '#';
+        app->color_input[1] = 0;
+        app->screen = SCREEN_COLOR_INPUT;
+        return;
+    case 2:
+        config->show_artwork = !config->show_artwork;
+        refresh_extras(app);
+        break;
+    case 3:
+        config->show_lyrics = !config->show_lyrics;
+        refresh_extras(app);
+        break;
+    case 4:
+        config->show_visualizer = !config->show_visualizer;
+        if (config->show_visualizer) cava_start(&app->cava);
+        else cava_stop(&app->cava);
+        break;
+    case 5: {
+        int delay = config->scroll_delay_ms + (direction > 0 ? 25 : -25);
+        if (delay < 0) delay = 0;
+        if (delay > 400) delay = 400;
+        config->scroll_delay_ms = delay;
+        break;
+    }
+    case 6:
+        app->screen = SCREEN_MENU;
+        return;
+    default: return;
+    }
+    config_save_defaults(config);
+}
 static void type_field(char *field, size_t cap, int key) {
     size_t len = strlen(field);
     if (key == K_BACKSPACE || key == 127) {
@@ -407,10 +461,52 @@ static void type_field(char *field, size_t cap, int key) {
 }
 void app_key(App *app, int key) {
     if (key == 3) { app->running = false; return; }
+    if (app->screen == SCREEN_MENU) {
+        if (key == K_ESC) { app->screen = app->menu_return; return; }
+        if (key == K_UP) app->menu_selected = (app->menu_selected + 2) % 3;
+        else if (key == K_DOWN || key == K_TAB) app->menu_selected = (app->menu_selected + 1) % 3;
+        else if (key == K_ENTER) {
+            if (app->menu_selected == 0) app->screen = app->menu_return;
+            else if (app->menu_selected == 1) { app->settings_selected = 0; app->screen = SCREEN_SETTINGS; }
+            else app->running = false;
+        }
+        return;
+    }
+    if (app->screen == SCREEN_SETTINGS) {
+        if (key == K_ESC) { app->screen = SCREEN_MENU; return; }
+        if (key == K_UP) app->settings_selected = (app->settings_selected + 6) % 7;
+        else if (key == K_DOWN || key == K_TAB) app->settings_selected = (app->settings_selected + 1) % 7;
+        else if (key == K_LEFT) settings_change(app, -1);
+        else if (key == K_RIGHT || key == K_ENTER) settings_change(app, 1);
+        return;
+    }
+    if (app->screen == SCREEN_COLOR_INPUT) {
+        if (key == K_ESC) { app->screen = SCREEN_SETTINGS; return; }
+        if (key == K_ENTER) {
+            if (!config_valid_accent(app->color_input)) {
+                app_notice(app, "Enter 6 hex digits, e.g. FCC440");
+                return;
+            }
+            snprintf(app->config.custom_accent, sizeof app->config.custom_accent, "%s", app->color_input);
+            app->config.color_scheme = 6;
+            config_save_defaults(&app->config);
+            app->screen = SCREEN_SETTINGS;
+            app->notice[0] = 0;
+            return;
+        }
+        size_t used = strlen(app->color_input);
+        if ((key == K_BACKSPACE || key == 127) && used > 1) app->color_input[used - 1] = 0;
+        else if (key < 128 && isxdigit((unsigned char)key) && used < 7) {
+            app->color_input[used] = (char)key;
+            app->color_input[used + 1] = 0;
+        }
+        return;
+    }
     if (app->screen == SCREEN_SOURCE) {
         if (key == K_UP || key == K_DOWN || key == K_TAB) app->source_choice = app->source_choice == SOURCE_LOCAL ? SOURCE_NAV : SOURCE_LOCAL;
         else if (key == K_ENTER) choose_source(app);
-        else if (key == 'q' || key == K_ESC) app->running = false;
+        else if (key == K_ESC) menu_open(app);
+        else if (key == 'q') app->running = false;
         return;
     }
     if (app->screen == SCREEN_LOADING) { if (key == 'q') app->running = false; return; }
@@ -437,6 +533,7 @@ void app_key(App *app, int key) {
         return;
     }
     switch (key) {
+    case K_ESC: menu_open(app); break;
     case K_UP: move_selection(app, -1); break;
     case K_DOWN: move_selection(app, 1); break;
     case K_ENTER:

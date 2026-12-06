@@ -13,15 +13,45 @@
 #include <wctype.h>
 
 #define RESET "\033[0;38;2;216;223;233m"
-#define GREEN "\033[38;2;159;197;212m"
-#define BRIGHT_GREEN "\033[38;2;187;218;228m"
-#define BLUE "\033[1;38;2;184;208;228m"
+#define GREEN theme_colors.accent
+#define BRIGHT_GREEN theme_colors.bright
+#define BLUE theme_colors.selected
+#define ACCENT_BOLD theme_colors.accent_bold
 #define DARK "\033[38;2;112;127;145m"
 #define DIM "\033[38;2;151;166;184m"
 #define BOLD "\033[1m"
-#define PLAYING "\033[1;38;2;169;218;203m"
+#define PLAYING theme_colors.playing
 #define WARNING "\033[38;2;222;168;177m"
 
+static struct {
+    char accent[32], accent_bold[36], bright[32], selected[40], playing[40];
+    int scheme;
+    char custom[8];
+} theme_colors = {.scheme = -1};
+static const char *scheme_names[] = {"Slate", "Amber", "Rose", "Mint", "Lavender", "Ocean", "Custom"};
+static void theme_update(const Config *config) {
+    if (theme_colors.scheme == config->color_scheme &&
+        !strcmp(theme_colors.custom, config->custom_accent)) return;
+    static const unsigned colors[] = {
+        0x9fc5d4, 0xfcc440, 0xe9a1ae, 0x86cfae, 0xb5a6e8, 0x76b8ec
+    };
+    unsigned rgb = colors[0];
+    if (config->color_scheme >= 0 && config->color_scheme < 6)
+        rgb = colors[config->color_scheme];
+    else if (config_valid_accent(config->custom_accent))
+        (void)sscanf(config->custom_accent + 1, "%06x", &rgb);
+    int red = (int)((rgb >> 16) & 255), green = (int)((rgb >> 8) & 255), blue = (int)(rgb & 255);
+    int light_r = (red * 3 + 255) / 4;
+    int light_g = (green * 3 + 255) / 4;
+    int light_b = (blue * 3 + 255) / 4;
+    snprintf(theme_colors.accent, sizeof theme_colors.accent, "\033[38;2;%d;%d;%dm", red, green, blue);
+    snprintf(theme_colors.accent_bold, sizeof theme_colors.accent_bold, "\033[1;38;2;%d;%d;%dm", red, green, blue);
+    snprintf(theme_colors.bright, sizeof theme_colors.bright, "\033[38;2;%d;%d;%dm", light_r, light_g, light_b);
+    snprintf(theme_colors.selected, sizeof theme_colors.selected, "\033[1;38;2;%d;%d;%dm", light_r, light_g, light_b);
+    snprintf(theme_colors.playing, sizeof theme_colors.playing, "\033[1;38;2;%d;%d;%dm", red, green, blue);
+    theme_colors.scheme = config->color_scheme;
+    snprintf(theme_colors.custom, sizeof theme_colors.custom, "%s", config->custom_accent);
+}
 static struct termios original;
 static bool terminal_active = false;
 static int screen_cols, screen_rows;
@@ -134,11 +164,11 @@ static void draw_source(App *app) {
     int x = (screen_cols - w) / 2;
     int y = screen_rows / 2 - 3;
     if (y < 0) y = 0;
-    line_center(x, y, w, "tmp - where's your music?", GREEN BOLD);
+    line_center(x, y, w, "tmp - where's your music?", ACCENT_BOLD);
     for (int i = 0; i < 2; ++i) {
         const char *name = i == 0 ? "Local files" : "Navidrome";
         char *option = sformat("%s %s", (int)app->source_choice == i ? "›" : " ", name);
-        line_center(x, y + 2 + i, w, option, (int)app->source_choice == i ? GREEN BOLD : RESET);
+        line_center(x, y + 2 + i, w, option, (int)app->source_choice == i ? ACCENT_BOLD : RESET);
         free(option);
     }
     line_center(x, y + 6, w, "↑↓ select   enter open   q quit", DARK);
@@ -148,7 +178,7 @@ static void draw_login(App *app) {
     int w = screen_cols < 58 ? screen_cols : 58;
     int x = (screen_cols - w) / 2, y = screen_rows / 2 - 6;
     if (y < 0) y = 0;
-    line_center(x, y, w, "Navidrome login", GREEN BOLD);
+    line_center(x, y, w, "Navidrome login", ACCENT_BOLD);
     const char *labels[3] = {"URL", "Username", "Password"};
     const char *placeholders[3] = {"https://music.example.com", "username", "password"};
     const char *values[3] = {app->login_url, app->login_user, app->login_pass};
@@ -160,7 +190,7 @@ static void draw_login(App *app) {
         char *row = sformat("%s %-9s  %s", app->login_focus == i ? "›" : " ", labels[i], value);
         erase(x, y + 2 + i * 2, w);
         cursor(x, y + 2 + i * 2);
-        paint(row, app->login_focus == i ? GREEN BOLD : RESET, w);
+        paint(row, app->login_focus == i ? ACCENT_BOLD : RESET, w);
         free(row); free(value);
     }
     line_center(x, y + 9, w, "tab next   enter connect   esc back", DARK);
@@ -169,7 +199,7 @@ static void draw_login(App *app) {
 static void draw_loading(App *app) {
     int w = screen_cols < 60 ? screen_cols : 60;
     int x = (screen_cols - w) / 2, y = screen_rows / 2;
-    line_center(x, y - 1, w, "tmp", GREEN BOLD);
+    line_center(x, y - 1, w, "tmp", ACCENT_BOLD);
     line_center(x, y + 1, w, app->loading, DIM);
 }
 static void pad_field(const char *text, int max, const char *style) {
@@ -244,15 +274,17 @@ static void draw_list(App *app, int x, int y, int w, int h) {
         const Track *t = &app->library.items[track_index];
         if (header) {
             cursor(list_x - 2, line_y);
-            paint(t->artist, GREEN BOLD, w - 4);
+            paint(t->artist, ACCENT_BOLD, w - 4);
             header = false;
             continue;
         }
         bool selected = index == app->selected;
         bool playing = (int)track_index == app->current;
         cursor(x + 1, line_y);
-        fputs(playing ? PLAYING "▶" RESET : " ", stdout);
-        fputs(selected ? BLUE "›" RESET : " ", stdout);
+        if (playing) { fputs(PLAYING, stdout); fputs("▶" RESET, stdout); }
+        else fputs(" ", stdout);
+        if (selected) { fputs(BLUE, stdout); fputs("›" RESET, stdout); }
+        else fputs(" ", stdout);
         cursor(list_x, line_y);
         pad_field(t->title, title, playing ? PLAYING : selected ? BLUE : RESET);
         putchar(' ');
@@ -307,7 +339,7 @@ static void draw_lyrics(App *app, int x, int y, int w, int h) {
             int distance = abs(index - active);
             const char *text = lyrics->synced[index].text;
             line_center(x, y + row, w, *text ? text : "♪",
-                        distance == 0 ? GREEN BOLD : distance == 1 ? DIM : DARK);
+                        distance == 0 ? ACCENT_BOLD : distance == 1 ? DIM : DARK);
         }
     } else if (lyrics->plain_len) {
         line_center(x, y, w, "Plain lyrics (no timestamps)", DARK);
@@ -375,7 +407,7 @@ static void draw_status(App *app, int y) {
     } else printf("%s" RESET, lcut);
     int padding = width - cell_width(lcut) - cell_width(right);
     for (int i = 0; i < padding; i++) putchar(' ');
-    printf(DIM "vol %d%%   " RESET "%s%s" RESET, app->volume, app->shuffle ? GREEN BOLD : DARK, shuffle);
+    printf("%svol %d%%   " RESET "%s%s" RESET, DIM, app->volume, app->shuffle ? ACCENT_BOLD : DARK, shuffle);
     free(right); free(left); free(lcut);
 }
 static void draw_progress(App *app, int y) {
@@ -400,7 +432,7 @@ static void draw_hints(App *app, int y) {
     int x = 3, w = screen_cols - 6;
     erase(x, y, w); cursor(x, y);
     const char *hints = app->notice[0] ? app->notice :
-        "↑↓ move  ⏎ play  ←→ seek  [ earlier  ] later  \\ reset  / search  x shuffle  q quit";
+        "Esc menu  ↑↓ browse  Enter play  ←→ seek  / search  [ ] lyrics  q quit";
     paint(hints, DARK, w);
 }
 static bool kitty_supported(void) {
@@ -521,7 +553,55 @@ static void draw_player(App *app) {
     snprintf(cache.notice, sizeof cache.notice, "%s", app->notice);
     cache.valid = true;
 }
+static void draw_menu(const App *app) {
+    int w = screen_cols < 50 ? screen_cols : 50;
+    int x = (screen_cols - w) / 2;
+    int y = screen_rows / 2 - 5;
+    if (y < 0) y = 0;
+    line_center(x, y, w, "TMP", ACCENT_BOLD);
+    const char *options[] = {app->menu_return == SCREEN_PLAYER ? "Resume music" : "Back", "Settings", "Quit"};
+    for (int i = 0; i < 3; i++) {
+        char *row = sformat("%s %s", i == app->menu_selected ? "›" : " ", options[i]);
+        line_center(x, y + 2 + i * 2, w, row, i == app->menu_selected ? BLUE : RESET);
+        free(row);
+    }
+    line_center(x, y + 9, w, "↑↓ select   Enter open   Esc back", DARK);
+}
+static void draw_settings(const App *app) {
+    int w = screen_cols < 60 ? screen_cols : 60;
+    int x = (screen_cols - w) / 2;
+    int y = screen_rows / 2 - 9;
+    if (y < 0) y = 0;
+    line_center(x, y, w, "Settings", ACCENT_BOLD);
+    char color[96], custom[96], artwork[96], lyrics[96], visualizer[96], speed[96];
+    int scheme = app->config.color_scheme;
+    if (scheme < 0 || scheme > 6) scheme = 0;
+    snprintf(color, sizeof color, "Color palette        %s", scheme_names[scheme]);
+    snprintf(custom, sizeof custom, "Custom color         %s", app->config.custom_accent);
+    snprintf(artwork, sizeof artwork, "Artwork              %s", app->config.show_artwork ? "On" : "Off");
+    snprintf(lyrics, sizeof lyrics, "Lyrics               %s", app->config.show_lyrics ? "On" : "Off");
+    snprintf(visualizer, sizeof visualizer, "Visualizer           %s", app->config.show_visualizer ? "On" : "Off");
+    snprintf(speed, sizeof speed, "Scroll delay         %d ms", app->config.scroll_delay_ms);
+    const char *options[] = {color, custom, artwork, lyrics, visualizer, speed, "Back"};
+    for (int i = 0; i < 7; ++i) {
+        char *row = sformat("%s %s", i == app->settings_selected ? "›" : " ", options[i]);
+        line_center(x, y + 2 + i * 2, w, row, i == app->settings_selected ? BLUE : RESET);
+        free(row);
+    }
+    line_center(x, y + 17, w, "↑↓ select   ←→ change   Enter edit   Esc back", DARK);
+}
+static void draw_color_input(const App *app) {
+    int w = screen_cols < 52 ? screen_cols : 52;
+    int x = (screen_cols - w) / 2, y = screen_rows / 2 - 4;
+    if (y < 0) y = 0;
+    line_center(x, y, w, "Custom accent color", ACCENT_BOLD);
+    line_center(x, y + 2, w, app->color_input, BLUE);
+    line_center(x, y + 4, w, "Type 6 hexadecimal digits (e.g. FCC440)", DIM);
+    line_center(x, y + 6, w, "Enter apply   Backspace edit   Esc cancel", DARK);
+    if (app->notice[0]) line_center(x, y + 8, w, app->notice, WARNING);
+}
 void ui_draw(App *app) {
+    theme_update(&app->config);
     struct winsize wins = {0};
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &wins) < 0) return;
     if (!wins.ws_col || !wins.ws_row) return;
@@ -537,6 +617,9 @@ void ui_draw(App *app) {
         case SCREEN_LOGIN: draw_login(app); break;
         case SCREEN_LOADING: draw_loading(app); break;
         case SCREEN_PLAYER: draw_player(app); break;
+        case SCREEN_MENU: draw_menu(app); break;
+        case SCREEN_SETTINGS: draw_settings(app); break;
+        case SCREEN_COLOR_INPUT: draw_color_input(app); break;
     }
     fputs(RESET, stdout);
     fflush(stdout);

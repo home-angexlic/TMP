@@ -38,7 +38,9 @@ make deb
 sudo apt install ../tmp-terminal-music-player_*.deb
 ```
 
-Run `tmp` in Bash or Fish. Artists are grouped alphabetically, and `▶` marks the currently playing track. The UI uses a muted color palette instead of your terminal's preset colors.
+Run `tmp` in Bash or Fish. Artists are grouped alphabetically, and `▶` marks the playing track.
+
+Press **Esc** for the menu → **Settings**. Change color presets or enter any custom `#RRGGBB` accent, toggle artwork, lyrics or visualizer, and adjust scroll speed. Settings are saved in `~/.config/tmp/config.json`. Music continues in the menu.
 
 ## Controls
 
@@ -54,6 +56,7 @@ Run `tmp` in Bash or Fish. Artists are grouped alphabetically, and `▶` marks t
 | `/` | Search |
 | `[` / `]` | Lyrics earlier / later by 0.25s |
 | `\` | Reset lyric timing |
+| `Esc` | Menu / Settings |
 | `q` | Quit |
 
 Timing controls apply to synced lyrics for the current song. Plain lyrics have no timestamps, so their scrolling is approximate.
@@ -68,7 +71,9 @@ Timing controls apply to synced lyrics for the current song. Plain lyrics have n
   "show_artwork": true,
   "show_lyrics": true,
   "show_visualizer": true,
-  "scroll_delay_ms": 100
+  "scroll_delay_ms": 100,
+  "color_scheme": 0,
+  "custom_accent": "#9fc5d4"
 }
 ```
 
