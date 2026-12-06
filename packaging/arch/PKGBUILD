@@ -1,0 +1,35 @@
+# Maintainer: TMP contributors
+pkgname=tmp-terminal-music-player-git
+pkgver=0.1.0.r1.g0000000
+pkgrel=1
+pkgdesc='TMP | Terminal Music Player - a lightweight terminal music player written in C'
+arch=('x86_64')
+url='https://github.com/home-angexlic/TMP'
+license=('MIT')
+depends=('curl' 'json-c' 'libpng' 'libjpeg-turbo' 'openssl' 'ffmpeg' 'mpv')
+makedepends=('git' 'gcc' 'make' 'pkgconf')
+optdepends=(
+  'cava: audio spectrum visualizer'
+  'libpulse: pactl for audio output monitor selection'
+)
+provides=('tmp-terminal-music-player')
+source=('TMP::git+https://github.com/home-angexlic/TMP.git#branch=main')
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/TMP"
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  make -C "$srcdir/TMP"
+}
+
+check() {
+  make -C "$srcdir/TMP" test
+}
+
+package() {
+  make -C "$srcdir/TMP" DESTDIR="$pkgdir" PREFIX=/usr install
+  install -Dm644 "$srcdir/TMP/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
