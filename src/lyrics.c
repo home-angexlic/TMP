@@ -25,7 +25,6 @@ Lyrics *lyrics_parse(const char *text) {
     for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         size_t used = 0;
         double stamps[32]; size_t count = 0;
-        // Multiple [mm:ss.xxx] tags per line are valid in LRC.
         while (line[used] == '[' && count < 32) {
             unsigned minutes = 0; double seconds = 0; int consumed = 0;
             if (sscanf(line + used, "[%u:%lf]%n", &minutes, &seconds, &consumed) != 2 || consumed <= 0 ||

@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TMP | Terminal Music Player
+Source: https://github.com/home-angexlic/TMP
+
+Files: *
+Copyright: 2026 home-angexlic
+License: Expat
+ See /usr/share/common-licenses/Expat for the full text.

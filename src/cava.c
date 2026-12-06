@@ -32,7 +32,6 @@ static char *audio_monitor(void) {
                 if (!json_object_object_get_ex(item, "properties", &props) ||
                     !json_object_object_get_ex(props, "application.process.id", &id) ||
                     !json_object_object_get_ex(item, "sink", &sid)) continue;
-                // Prefer the sink used by this TMP instance's mpv child.
                 const char *pid = json_object_get_string(id);
                 const char *want = getenv("TMP_MPV_PID");
                 if (!want || strcmp(pid, want)) continue;

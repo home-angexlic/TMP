@@ -55,7 +55,6 @@ static Track parse_track(const char *path) {
         if (json_object_object_get_ex(format, "duration", &duration))
             track.duration = atof(json_object_get_string(duration));
     }
-    // Some containers expose metadata on the audio stream rather than format.
     if (!tags && o) {
         json_object *streams = NULL;
         if (json_object_object_get_ex(o, "streams", &streams) &&
@@ -97,7 +96,6 @@ static void walk(const char *path, Library *lib, unsigned depth) {
         if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
         char *child = path_join(path, entry->d_name);
         struct stat st;
-        // Never follow symlink loops during recursive scans.
         if (lstat(child, &st) == 0) {
             if (S_ISDIR(st.st_mode)) walk(child, lib, depth + 1);
             else if (S_ISREG(st.st_mode) && music_ext(child)) library_add(lib, parse_track(child));
@@ -127,7 +125,6 @@ static unsigned char *read_bytes(const char *path, size_t *len, size_t limit) {
     return data;
 }
 Artwork *local_artwork(const char *path) {
-    // Prefer embedded APIC/FLAC/MP4 artwork. Fall back to a sidecar cover.
     char *argv[] = {"ffmpeg", "-v", "error", "-i", (char *)path, "-map", "0:v:0", "-frames:v", "1",
         "-f", "image2pipe", "-vcodec", "png", "-", NULL};
     unsigned char *out = NULL; size_t n = 0;

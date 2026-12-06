@@ -29,7 +29,6 @@ void config_save_defaults(const Config *config) {
     char *base = config_base();
     char *dir = config_dir();
     char *path = config_file();
-    // Create XDG config root and TMP's directory if missing.
     if (mkdir(base, 0700) == 0 || errno == EEXIST) {
         if (mkdir(dir, 0700) == 0 || errno == EEXIST) {
         struct stat st;
@@ -40,7 +39,6 @@ void config_save_defaults(const Config *config) {
             json_object_object_add(root, "show_lyrics", json_object_new_boolean(config->show_lyrics));
             json_object_object_add(root, "show_visualizer", json_object_new_boolean(config->show_visualizer));
             json_object_object_add(root, "scroll_delay_ms", json_object_new_int(config->scroll_delay_ms));
-            // Only called on a truly absent file; never overwrite user edits.
             (void)write_private(path, json_object_to_json_string_ext(root, JSON_C_TO_STRING_PRETTY));
             json_object_put(root);
         }

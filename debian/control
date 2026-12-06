@@ -1,0 +1,16 @@
+Source: tmp-terminal-music-player
+Section: sound
+Priority: optional
+Maintainer: TMP Contributors <noreply@github.com>
+Build-Depends: debhelper-compat (= 13), pkg-config, libcurl4-openssl-dev, libjson-c-dev, libpng-dev, libjpeg-dev, libssl-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/home-angexlic/TMP
+
+Package: tmp-terminal-music-player
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, mpv, ffmpeg
+Recommends: cava, pulseaudio-utils
+Description: Terminal music player written in C
+ TMP plays local files and Navidrome streams inside a terminal,
+ with synchronized lyrics, album art and an optional visualizer.

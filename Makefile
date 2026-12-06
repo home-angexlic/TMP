@@ -9,7 +9,7 @@ SRC = $(wildcard src/*.c)
 OBJ = $(SRC:.c=.o)
 PREFIX ?= $(HOME)/.local
 
-.PHONY: all clean install uninstall test
+.PHONY: all clean install uninstall test rpm deb
 all: tmp
 
 tmp: $(OBJ)
@@ -29,3 +29,15 @@ clean:
 
 test: tmp
 	./tmp --self-test
+
+RPM_NAME = tmp-terminal-music-player
+RPM_VERSION = 0.1.0
+RPM_TOP = $(CURDIR)/.rpmbuild
+
+rpm:
+	mkdir -p "$(RPM_TOP)/BUILD" "$(RPM_TOP)/BUILDROOT" "$(RPM_TOP)/RPMS" "$(RPM_TOP)/SOURCES" "$(RPM_TOP)/SPECS" "$(RPM_TOP)/SRPMS"
+	git archive --format=tar --prefix="$(RPM_NAME)-$(RPM_VERSION)/" HEAD | gzip > "$(RPM_TOP)/SOURCES/$(RPM_NAME)-$(RPM_VERSION).tar.gz"
+	rpmbuild -bb --define "_topdir $(RPM_TOP)" packaging/fedora/tmp.spec
+
+deb:
+	dpkg-buildpackage -us -uc -b

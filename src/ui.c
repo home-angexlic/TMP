@@ -29,8 +29,6 @@ static int size_last_w, size_last_h;
 static bool kitty_last = false;
 static int art_x, art_y, art_w, art_h;
 
-// Keep the expensive areas unchanged until their inputs really change.
-// This also avoids reprinting the entire song list for every Cava frame.
 static struct {
     bool valid;
     size_t selected, list_top, visible_len;
@@ -74,7 +72,6 @@ static char *clip(const char *text, int max) {
     if (max <= 0) return xstrdup("");
     if (!text) return xstrdup("");
     if (cell_width(text) <= max) return xstrdup(text);
-    // Leave room for the ellipsis character.
     mbstate_t state = {0};
     const char *p = text; int used_cells = 0;
     while (*p) {
@@ -101,7 +98,6 @@ static void line_center(int x, int y, int w, const char *text, const char *style
     free(cut);
 }
 static void clear_full(void) {
-    // Clear only the application's alternate screen. The terminal background is never painted.
     fputs("\033[0m\033[2J\033[H", stdout);
     fputs("\033_Ga=d,d=A,q=2;\033\\", stdout);
     art_generation_last = UINT32_MAX; art_last = NULL; cache.valid = false;
@@ -189,7 +185,6 @@ static void draw_list(App *app, int x, int y, int w, int h) {
         printf("/ %s▏", app->search);
         y++; h--;
     } else {
-        // Clear any lingering search input from the previous screen state.
         erase(x, first_y, w);
     }
     if (h <= 0 || w < 10) return;
@@ -206,7 +201,6 @@ static void draw_list(App *app, int x, int y, int w, int h) {
     if (album < 1) album = 1;
     for (int row = 0; row < h; row++) {
         int line_y = y + row;
-        // Clear exactly this region, not the artwork at the right.
         erase(x, line_y, w);
         cursor(x, line_y);
         if (app->visible_len > (size_t)h) {
@@ -366,8 +360,6 @@ static bool kitty_supported(void) {
     return !(disable && !strcmp(disable, "1")) &&
         (getenv("KITTY_WINDOW_ID") || (term && strstr(term, "kitty")));
 }
-// Returns the line (or plain-text scroll offset) that determines visible lyrics.
-// A fast binary search lets synced lyrics update at sub-second timestamps.
 static int lyric_frame(const App *app, int height) {
     if (!app->lyrics_ready || !app->lyrics) return -1;
     const Lyrics *lyrics = app->lyrics;
@@ -430,7 +422,6 @@ static void draw_player(App *app) {
     bool art_changed = art_generation_last != app->generation || art_last != app->art ||
             art_x != right_x || art_y != y || art_w != right_w || art_h != art_h_current || kitty != kitty_last;
     if (art_changed) {
-        // This only clears the artwork region, not the entire terminal or its transparency.
         if (kitty_last) fputs("\033_Ga=d,d=A,q=2;\033\\", stdout);
         for (int row = 0; row < art_h_current; row++) erase(right_x, y + row, right_w);
         if (app->config.show_artwork) art_draw(app, right_x, y, right_w, art_h_current, kitty);
@@ -438,8 +429,6 @@ static void draw_player(App *app) {
         art_last = app->art;
         art_x = right_x; art_y = y; art_w = right_w; art_h = art_h_current; kitty_last = kitty;
     }
-    // Cava changes often; 12 FPS is enough for its five terminal rows.
-    // Avoid reprinting identical bars (particularly when paused or silent).
     if (app->config.show_visualizer &&
         (force || clock_millis() - cache.cava_draw_at >= 83)) {
         unsigned char bars[64] = {0};

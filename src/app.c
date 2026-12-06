@@ -48,7 +48,6 @@ static void shuffle_reset(App *app) {
     }
 }
 static void shuffle_refill(App *app) {
-    // Refilling the random bag retains Previous/Next history.
     size_t old_forward = app->forward_len;
     int *forward = xmalloc((old_forward ? old_forward : 1) * sizeof(int));
     memcpy(forward, app->forward, old_forward * sizeof(int));
@@ -279,8 +278,6 @@ void app_filter(App *app) {
         words[nwords++] = word;
     for (size_t i = 0; i < app->library.len; ++i) {
         Track *t = &app->library.items[i];
-        // Match every search word in any of the three metadata fields.
-        // Avoid allocating a concatenated string for every track on each filter.
         bool pass = true;
         for (size_t j = 0; j < nwords; ++j)
             if (!strcasestr(t->title, words[j]) &&
@@ -319,8 +316,6 @@ void app_shutdown(App *app) {
     if (app->config.show_visualizer) cava_stop(&app->cava);
     config_free(&app->config);
     mpv_stop(&app->mpv);
-    // Do not call curl_global_cleanup while detached HTTP workers may still run.
-    // Worker results are owned by the process until it exits; no worker touches freed App state.
 }
 static void loaded(App *app, Library *lib) {
     if (!lib) {

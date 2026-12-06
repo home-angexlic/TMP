@@ -54,7 +54,6 @@ static Artwork *jpeg_decode(const unsigned char *data, size_t length) {
     }
     jpeg_finish_decompress(&j);
     jpeg_destroy_decompress(&j);
-    // Encode once so the kitty graphics protocol can reuse the same PNG bytes.
     png_image output = { .version = PNG_IMAGE_VERSION, .width = (png_uint_32)art->width,
                          .height = (png_uint_32)art->height, .format = PNG_FORMAT_RGB };
     size_t bytes = 0;
@@ -82,7 +81,6 @@ static void kitty_send(const Artwork *art, int x, int y, int cw, int ch) {
     size_t position = 0;
     bool first = true;
     while (position < art->png_len) {
-        // 3072 bytes are exactly 4096 base64 characters; no padding in continuations.
         size_t size = art->png_len - position;
         if (size > 3072) size = 3072;
         unsigned char encoded[4098];
@@ -98,7 +96,6 @@ static void kitty_send(const Artwork *art, int x, int y, int cw, int ch) {
     }
 }
 static void sample(const Artwork *art, int ix, int iy, int rw, int rh, unsigned char rgb[3]) {
-    // Bilinear sampling gives a much cleaner thumbnail than a hard nearest-neighbour resize.
     double fx = ((double)ix + .5) * art->width / rw - .5;
     double fy = ((double)iy + .5) * art->height / rh - .5;
     if (fx < 0) fx = 0;

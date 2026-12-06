@@ -53,7 +53,6 @@ static void read_keypress(App *a) {
                 return;
             }
             default: {
-                // Ignore mouse/terminal query replies and modified escape sequences.
                 while (poll(&fd, 1, 2) > 0) {
                     char c;
                     if (read(STDIN_FILENO, &c, 1) <= 0 || (c >= '@' && c <= '~')) break;

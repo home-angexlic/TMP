@@ -3,3 +3,10 @@
 *.swp
 *.swo
 .DS_Store
+/.rpmbuild/
+/debian/.debhelper/
+/debian/tmp-terminal-music-player/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/*.debhelper
+/debian/*.substvars

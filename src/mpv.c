@@ -73,7 +73,6 @@ static void *read_loop(void *arg) {
         if (ready <= 0) continue;
         if (fd.revents & (POLLERR | POLLHUP | POLLNVAL)) break;
         if (!(fd.revents & POLLIN)) continue;
-        // Batch IPC reads instead of one system call per JSON byte.
         char buffer[4096];
         ssize_t n = read(mpv->read_sock, buffer, sizeof buffer);
         if (n <= 0) break;

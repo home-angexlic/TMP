@@ -98,7 +98,6 @@ bool have_command(const char *name) {
     return found;
 }
 
-/* Capture binary data from a subprocess without invoking a shell. */
 int run_capture(char *const argv[], unsigned char **bytes, size_t *length, int timeout, size_t max) {
     *bytes = NULL; *length = 0;
     int fds[2];
