@@ -26,7 +26,7 @@ typedef struct {
 } Artwork;
 typedef struct { char *url, *user, *salt, *token; } Credentials;
 typedef enum { SOURCE_LOCAL, SOURCE_NAV } Source;
-typedef enum { SCREEN_SOURCE, SCREEN_LOGIN, SCREEN_LOADING, SCREEN_PLAYER, SCREEN_MENU, SCREEN_SETTINGS, SCREEN_COLOR_INPUT } Screen;
+typedef enum { SCREEN_SOURCE, SCREEN_LOGIN, SCREEN_LOADING, SCREEN_PLAYER, SCREEN_MENU, SCREEN_SETTINGS } Screen;
 typedef enum { EV_LOCAL, EV_NAV, EV_EXTRAS, EV_POS, EV_DUR, EV_PAUSE, EV_VOL, EV_EOF, EV_ERROR } EventType;
 typedef struct Event {
     EventType type;
@@ -64,15 +64,13 @@ typedef struct {
     char *music_directory;
     bool show_artwork, show_lyrics, show_visualizer;
     int scroll_delay_ms;
-    int color_scheme;
-    char custom_accent[8];
+    int terminal_color;
 } Config;
 
 typedef struct {
     Config config;
     Screen screen, menu_return;
     int menu_selected, settings_selected;
-    char color_input[8];
     Source source, source_choice;
     Library library;
     size_t *visible, visible_len;
@@ -112,7 +110,6 @@ char *music_path(const Config *config);
 void config_load(Config *config);
 void config_free(Config *config);
 void config_save_defaults(const Config *config);
-bool config_valid_accent(const char *hex);
 char *path_join(const char *a, const char *b);
 char *read_text(const char *path, size_t limit);
 int write_private(const char *path, const char *bytes);

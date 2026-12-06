@@ -12,45 +12,33 @@
 #include <wchar.h>
 #include <wctype.h>
 
-#define RESET "\033[0;38;2;216;223;233m"
+#define RESET "\033[0m"
 #define GREEN theme_colors.accent
-#define BRIGHT_GREEN theme_colors.bright
-#define BLUE theme_colors.selected
-#define ACCENT_BOLD theme_colors.accent_bold
-#define DARK "\033[38;2;112;127;145m"
-#define DIM "\033[38;2;151;166;184m"
+#define BRIGHT_GREEN theme_colors.accent
+#define BLUE theme_colors.bold
+#define ACCENT_BOLD theme_colors.bold
+#define DARK "\033[2;39m"
+#define DIM "\033[2;39m"
 #define BOLD "\033[1m"
-#define PLAYING theme_colors.playing
-#define WARNING "\033[38;2;222;168;177m"
+#define PLAYING theme_colors.bold
+#define WARNING "\033[31m"
 
 static struct {
-    char accent[32], accent_bold[36], bright[32], selected[40], playing[40];
-    int scheme;
-    char custom[8];
-} theme_colors = {.scheme = -1};
-static const char *scheme_names[] = {"Slate", "Amber", "Rose", "Mint", "Lavender", "Ocean", "Custom"};
+    char accent[24], bold[28];
+    int color;
+} theme_colors = {.color = -1};
 static void theme_update(const Config *config) {
-    if (theme_colors.scheme == config->color_scheme &&
-        !strcmp(theme_colors.custom, config->custom_accent)) return;
-    static const unsigned colors[] = {
-        0x9fc5d4, 0xfcc440, 0xe9a1ae, 0x86cfae, 0xb5a6e8, 0x76b8ec
-    };
-    unsigned rgb = colors[0];
-    if (config->color_scheme >= 0 && config->color_scheme < 6)
-        rgb = colors[config->color_scheme];
-    else if (config_valid_accent(config->custom_accent))
-        (void)sscanf(config->custom_accent + 1, "%06x", &rgb);
-    int red = (int)((rgb >> 16) & 255), green = (int)((rgb >> 8) & 255), blue = (int)(rgb & 255);
-    int light_r = (red * 3 + 255) / 4;
-    int light_g = (green * 3 + 255) / 4;
-    int light_b = (blue * 3 + 255) / 4;
-    snprintf(theme_colors.accent, sizeof theme_colors.accent, "\033[38;2;%d;%d;%dm", red, green, blue);
-    snprintf(theme_colors.accent_bold, sizeof theme_colors.accent_bold, "\033[1;38;2;%d;%d;%dm", red, green, blue);
-    snprintf(theme_colors.bright, sizeof theme_colors.bright, "\033[38;2;%d;%d;%dm", light_r, light_g, light_b);
-    snprintf(theme_colors.selected, sizeof theme_colors.selected, "\033[1;38;2;%d;%d;%dm", light_r, light_g, light_b);
-    snprintf(theme_colors.playing, sizeof theme_colors.playing, "\033[1;38;2;%d;%d;%dm", red, green, blue);
-    theme_colors.scheme = config->color_scheme;
-    snprintf(theme_colors.custom, sizeof theme_colors.custom, "%s", config->custom_accent);
+    if (theme_colors.color == config->terminal_color) return;
+    if (config->terminal_color == 16) {
+        snprintf(theme_colors.accent, sizeof theme_colors.accent, "\033[39m");
+        snprintf(theme_colors.bold, sizeof theme_colors.bold, "\033[1;39m");
+    } else {
+        snprintf(theme_colors.accent, sizeof theme_colors.accent,
+                 "\033[38;5;%dm", config->terminal_color);
+        snprintf(theme_colors.bold, sizeof theme_colors.bold,
+                 "\033[1;38;5;%dm", config->terminal_color);
+    }
+    theme_colors.color = config->terminal_color;
 }
 static struct termios original;
 static bool terminal_active = false;
@@ -573,32 +561,32 @@ static void draw_settings(const App *app) {
     int y = screen_rows / 2 - 9;
     if (y < 0) y = 0;
     line_center(x, y, w, "Settings", ACCENT_BOLD);
-    char color[96], custom[96], artwork[96], lyrics[96], visualizer[96], speed[96];
-    int scheme = app->config.color_scheme;
-    if (scheme < 0 || scheme > 6) scheme = 0;
-    snprintf(color, sizeof color, "Color palette        %s", scheme_names[scheme]);
-    snprintf(custom, sizeof custom, "Custom color         %s", app->config.custom_accent);
+    char color[96], artwork[96], lyrics[96], visualizer[96], speed[96];
+    if (app->config.terminal_color == 16)
+        snprintf(color, sizeof color, "Accent               Terminal default");
+    else
+        snprintf(color, sizeof color, "Accent               Terminal color %d", app->config.terminal_color);
     snprintf(artwork, sizeof artwork, "Artwork              %s", app->config.show_artwork ? "On" : "Off");
     snprintf(lyrics, sizeof lyrics, "Lyrics               %s", app->config.show_lyrics ? "On" : "Off");
     snprintf(visualizer, sizeof visualizer, "Visualizer           %s", app->config.show_visualizer ? "On" : "Off");
     snprintf(speed, sizeof speed, "Scroll delay         %d ms", app->config.scroll_delay_ms);
-    const char *options[] = {color, custom, artwork, lyrics, visualizer, speed, "Back"};
-    for (int i = 0; i < 7; ++i) {
+    const char *options[] = {color, artwork, lyrics, visualizer, speed, "Back"};
+    for (int i = 0; i < 6; ++i) {
         char *row = sformat("%s %s", i == app->settings_selected ? "›" : " ", options[i]);
         line_center(x, y + 2 + i * 2, w, row, i == app->settings_selected ? BLUE : RESET);
         free(row);
     }
-    line_center(x, y + 17, w, "↑↓ select   ←→ change   Enter edit   Esc back", DARK);
-}
-static void draw_color_input(const App *app) {
-    int w = screen_cols < 52 ? screen_cols : 52;
-    int x = (screen_cols - w) / 2, y = screen_rows / 2 - 4;
-    if (y < 0) y = 0;
-    line_center(x, y, w, "Custom accent color", ACCENT_BOLD);
-    line_center(x, y + 2, w, app->color_input, BLUE);
-    line_center(x, y + 4, w, "Type 6 hexadecimal digits (e.g. FCC440)", DIM);
-    line_center(x, y + 6, w, "Enter apply   Backspace edit   Esc cancel", DARK);
-    if (app->notice[0]) line_center(x, y + 8, w, app->notice, WARNING);
+    int preview_y = y + 14;
+    if (preview_y < screen_rows) {
+        cursor(x + (w - 33) / 2, preview_y);
+        for (int i = 0; i < 16; ++i) {
+            printf("\033[38;5;%dm%s" RESET, i,
+                   i == app->config.terminal_color ? "◆ " : "● ");
+        }
+        fputs(RESET, stdout);
+    }
+    line_center(x, y + 16, w, "ANSI 0-15 colors from your terminal theme", DIM);
+    line_center(x, y + 17, w, "↑↓ select   ←→ change   Enter select   Esc back", DARK);
 }
 void ui_draw(App *app) {
     theme_update(&app->config);
@@ -619,7 +607,6 @@ void ui_draw(App *app) {
         case SCREEN_PLAYER: draw_player(app); break;
         case SCREEN_MENU: draw_menu(app); break;
         case SCREEN_SETTINGS: draw_settings(app); break;
-        case SCREEN_COLOR_INPUT: draw_color_input(app); break;
     }
     fputs(RESET, stdout);
     fflush(stdout);

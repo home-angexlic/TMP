@@ -40,7 +40,7 @@ sudo apt install ../tmp-terminal-music-player_*.deb
 
 Run `tmp` in Bash or Fish. Artists are grouped alphabetically, and `▶` marks the playing track.
 
-Press **Esc** for the menu → **Settings**. Change color presets or enter any custom `#RRGGBB` accent, toggle artwork, lyrics or visualizer, and adjust scroll speed. Settings are saved in `~/.config/tmp/config.json`. Music continues in the menu.
+Press **Esc** for the menu → **Settings**. Choose an accent from your terminal's actual ANSI colors (0-15), or use its default foreground color. TMP uses the palette configured in Kitty, Ghostty, Alacritty, and other ANSI-compatible terminals; it does not define its own color presets. You can also toggle artwork, lyrics or the visualizer, and adjust scroll speed. Settings are saved in `~/.config/tmp/config.json`. Music continues in the menu.
 
 ## Controls
 
@@ -72,8 +72,7 @@ Timing controls apply to synced lyrics for the current song. Plain lyrics have n
   "show_lyrics": true,
   "show_visualizer": true,
   "scroll_delay_ms": 100,
-  "color_scheme": 0,
-  "custom_accent": "#9fc5d4"
+  "terminal_color": 6
 }
 ```
 

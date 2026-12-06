@@ -414,34 +414,29 @@ static void settings_change(App *app, int direction) {
     Config *config = &app->config;
     switch (app->settings_selected) {
     case 0:
-        config->color_scheme = (config->color_scheme + 7 + (direction > 0 ? 1 : -1)) % 7;
+        config->terminal_color = (config->terminal_color + 17 + (direction > 0 ? 1 : -1)) % 17;
         break;
     case 1:
-        app->color_input[0] = '#';
-        app->color_input[1] = 0;
-        app->screen = SCREEN_COLOR_INPUT;
-        return;
-    case 2:
         config->show_artwork = !config->show_artwork;
         refresh_extras(app);
         break;
-    case 3:
+    case 2:
         config->show_lyrics = !config->show_lyrics;
         refresh_extras(app);
         break;
-    case 4:
+    case 3:
         config->show_visualizer = !config->show_visualizer;
         if (config->show_visualizer) cava_start(&app->cava);
         else cava_stop(&app->cava);
         break;
-    case 5: {
+    case 4: {
         int delay = config->scroll_delay_ms + (direction > 0 ? 25 : -25);
         if (delay < 0) delay = 0;
         if (delay > 400) delay = 400;
         config->scroll_delay_ms = delay;
         break;
     }
-    case 6:
+    case 5:
         app->screen = SCREEN_MENU;
         return;
     default: return;
@@ -474,32 +469,10 @@ void app_key(App *app, int key) {
     }
     if (app->screen == SCREEN_SETTINGS) {
         if (key == K_ESC) { app->screen = SCREEN_MENU; return; }
-        if (key == K_UP) app->settings_selected = (app->settings_selected + 6) % 7;
-        else if (key == K_DOWN || key == K_TAB) app->settings_selected = (app->settings_selected + 1) % 7;
+        if (key == K_UP) app->settings_selected = (app->settings_selected + 5) % 6;
+        else if (key == K_DOWN || key == K_TAB) app->settings_selected = (app->settings_selected + 1) % 6;
         else if (key == K_LEFT) settings_change(app, -1);
         else if (key == K_RIGHT || key == K_ENTER) settings_change(app, 1);
-        return;
-    }
-    if (app->screen == SCREEN_COLOR_INPUT) {
-        if (key == K_ESC) { app->screen = SCREEN_SETTINGS; return; }
-        if (key == K_ENTER) {
-            if (!config_valid_accent(app->color_input)) {
-                app_notice(app, "Enter 6 hex digits, e.g. FCC440");
-                return;
-            }
-            snprintf(app->config.custom_accent, sizeof app->config.custom_accent, "%s", app->color_input);
-            app->config.color_scheme = 6;
-            config_save_defaults(&app->config);
-            app->screen = SCREEN_SETTINGS;
-            app->notice[0] = 0;
-            return;
-        }
-        size_t used = strlen(app->color_input);
-        if ((key == K_BACKSPACE || key == 127) && used > 1) app->color_input[used - 1] = 0;
-        else if (key < 128 && isxdigit((unsigned char)key) && used < 7) {
-            app->color_input[used] = (char)key;
-            app->color_input[used + 1] = 0;
-        }
         return;
     }
     if (app->screen == SCREEN_SOURCE) {
