@@ -90,7 +90,7 @@ env TMP_MUSIC="$HOME/Music" tmp
 
 ## Updates and removal
 
-Pull the latest source with `git pull` and run `makepkg -si` (Arch), `make rpm` followed by `sudo dnf upgrade .rpmbuild/RPMS/*/tmp-terminal-music-player-*.rpm` (Fedora), or `make deb` followed by `sudo apt install ../tmp-terminal-music-player_*.deb` (Debian).
+Pull the latest source with `git pull` and run `makepkg -si` (Arch), `make rpm` followed by `sudo dnf reinstall .rpmbuild/RPMS/*/tmp-terminal-music-player-*.rpm` (Fedora), or `make deb` followed by `sudo apt install ../tmp-terminal-music-player_*.deb` (Debian).
 
 To remove the package:
 
